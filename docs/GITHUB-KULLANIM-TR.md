@@ -30,3 +30,4 @@ Yalnızca gerçek Windows testleri geçince ve benim onayınızla:
 - Uygulama içi güncelleme, yalnızca release'in üretildiği depodaki **yayımlanmış kararlı** sürümleri görür. Depo özel (private) kaldığı sürece uygulama güncellemeleri okuyamaz; güncelleme istiyorsanız depoyu siz herkese açık yapmalısınız (Settings → General → Danger Zone). Bunu sizin yerinize yapmam.
 - Görev çubuğu sorunları gerçek Windows'ta doğrulanmadan kararlı `v1.0.0` yayımlamayın.
 - Paketler kod imzalı değildir; SmartScreen uyarısı beklenir.
+- **Release iş akışı "Tag version … does not match" hatası verirse:** etiket numarası `Directory.Build.props` ve `CHANGELOG.md` ile aynı değil demektir. Etiketi silmek yerine sürümü bir artırın (örn. `0.1.2`), üçünü de aynı numarayla güncelleyip push edin ve yeni etiketi oluşturun. Hatalı etiket kalsa da zarar vermez.
