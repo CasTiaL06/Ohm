@@ -55,18 +55,25 @@ internal static class Smoke
                 throw new InvalidOperationException("Panel is not anchored 8 DIP from primary work area.");
         }
         CheckAnchor();
+        // Height is measured after animations are off and a full dispatcher idle pass: an animated expand
+        // (or a SizeToContent window that is resized on idle) would otherwise read the old height on a CI runner.
+        var motionType = typeof(PanelWindow).Assembly.GetType("BatteryTray.Ui.Motion")!;
+        var appMotion = motionType.GetProperty("AppEnabled", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
+        void Settle() => app.Dispatcher.Invoke(() => panel.UpdateLayout(), DispatcherPriority.ApplicationIdle);
         var others = (Button)panel.FindName("OthersToggle");
+        appMotion.SetValue(null, false);
         panel.ShowResult(Demo.Result(""));
-        panel.UpdateLayout();
+        Settle();
         double collapsedHeight = panel.ActualHeight;
         others.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        panel.UpdateLayout();
+        Settle();
         if (panel.ActualHeight <= collapsedHeight)
-            throw new InvalidOperationException("Other devices did not expand.");
+            throw new InvalidOperationException($"Other devices did not expand (height {collapsedHeight} -> {panel.ActualHeight}, toggle visible={others.IsVisible}, panel visible={panel.IsVisible}).");
         CheckAnchor();
         others.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        panel.UpdateLayout();
+        Settle();
         CheckAnchor();
+        appMotion.SetValue(null, true);
         panel.Hide();
         panel.ShowResult(new RefreshResult
         {

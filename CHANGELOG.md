@@ -13,6 +13,7 @@ Diagnostics and root-cause work after the 0.1.2 Windows test. The taskbar flicke
 ### Changed
 - Reverted the experimental `ConcurrentGarbageCollection=false` and `TieredPGO=false` (no measured benefit; RAM was higher in the next test).
 - A foreground change now also checks the strip immediately, before the short follow-up checks.
+- UI smoke test: the "Other devices expand" check now turns animations off and waits for a dispatcher idle pass before reading the panel height, and its failure message includes the measured heights. Cause of the CI failure not confirmed; the job is informational.
 - `ForegroundStaging` (seen right before the Task View window in a real log) counts as a shell transition.
 
 ### Added
