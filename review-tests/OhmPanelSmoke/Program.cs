@@ -55,9 +55,10 @@ internal static class Smoke
                 throw new InvalidOperationException("Panel is not anchored 8 DIP from primary work area.");
         }
         CheckAnchor();
-        // The panel is capped at the working-area height (MaxHeight), so on a small screen, like a CI runner's,
-        // it is already at its cap and expanding "Other devices" only adds scrolling. The state is therefore
-        // checked directly (rows shown/hidden); the height is compared only when there was room to grow.
+        // The list area (Scroller) is capped at working-area height minus 160, so on a small screen, like a CI
+        // runner's, the panel is already at its practical maximum and expanding "Other devices" only adds scrolling.
+        // The content must still grow (ScrollViewer.ExtentHeight); the window height is compared only when the
+        // list area had room to grow.
         var motionType = typeof(PanelWindow).Assembly.GetType("BatteryTray.Ui.Motion")!;
         var appMotion = motionType.GetProperty("AppEnabled", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
         void Settle() => app.Dispatcher.Invoke(() => panel.UpdateLayout(), DispatcherPriority.ApplicationIdle);
@@ -67,13 +68,15 @@ internal static class Smoke
         panel.ShowResult(Demo.Result(""));
         Settle();
         double collapsedHeight = panel.ActualHeight;
-        bool hadRoom = collapsedHeight < panel.MaxHeight - 1;
+        var scroller = (ScrollViewer)panel.FindName("Scroller");
+        double extentBefore = scroller.ExtentHeight;
+        bool hadRoom = scroller.ActualHeight < scroller.MaxHeight - 1;
         if (otherRows.Visibility == Visibility.Visible)
             throw new InvalidOperationException("Other devices should start collapsed.");
         others.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Settle();
-        if (otherRows.Visibility != Visibility.Visible || (hadRoom && panel.ActualHeight <= collapsedHeight))
-            throw new InvalidOperationException($"Other devices did not expand (rows visible={otherRows.Visibility}, height {collapsedHeight} -> {panel.ActualHeight}, max {panel.MaxHeight}, room to grow={hadRoom}).");
+        if (otherRows.Visibility != Visibility.Visible || scroller.ExtentHeight <= extentBefore || (hadRoom && panel.ActualHeight <= collapsedHeight))
+            throw new InvalidOperationException($"Other devices did not expand (rows visible={otherRows.Visibility}, content {extentBefore} -> {scroller.ExtentHeight}, window {collapsedHeight} -> {panel.ActualHeight}, list max {scroller.MaxHeight}, room to grow={hadRoom}).");
         CheckAnchor();
         others.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Settle();
