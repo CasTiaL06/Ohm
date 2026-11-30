@@ -417,8 +417,14 @@ internal static class Smoke
         diagnosticWindow.UpdateLayout();
         var reportBar = Descendants(reportBox).OfType<System.Windows.Controls.Primitives.ScrollBar>()
             .Single(bar => bar.Orientation == Orientation.Vertical && bar.IsVisible);
-        var settingsBar = Descendants(loadedSettingsPage).OfType<System.Windows.Controls.Primitives.ScrollBar>()
-            .First(bar => bar.Orientation == Orientation.Vertical && bar.IsVisible);
+        // The point is that settings uses the same slim style; whether its bar is currently visible depends on
+        // screen size and window state (a CI runner's small display, an owner hidden by the dialog above).
+        app.Dispatcher.Invoke(() => optionsOwner.UpdateLayout(), DispatcherPriority.ApplicationIdle);
+        var settingsBars = Descendants(loadedSettingsPage).OfType<System.Windows.Controls.Primitives.ScrollBar>()
+            .Where(bar => bar.Orientation == Orientation.Vertical).ToList();
+        var settingsBar = settingsBars.FirstOrDefault(bar => bar.IsVisible) ?? settingsBars.FirstOrDefault();
+        if (settingsBar is null)
+            throw new InvalidOperationException($"Settings page has no vertical scrollbar (scroll viewers={Descendants(loadedSettingsPage).OfType<ScrollViewer>().Count()}, page visible={loadedSettingsPage.IsVisible}, owner visible={optionsOwner.IsVisible}).");
         if (!ReferenceEquals(reportBar.Style, sharedStyle) || !ReferenceEquals(settingsBar.Style, sharedStyle) ||
             reportBar.ActualWidth != 10 || reportBar.Template.FindName("NextPage", reportBar) is not System.Windows.Controls.Primitives.RepeatButton pageDown)
             throw new InvalidOperationException("Diagnostics and settings did not use the same slim scrollbar.");
