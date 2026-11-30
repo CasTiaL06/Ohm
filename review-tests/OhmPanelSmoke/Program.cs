@@ -137,7 +137,7 @@ internal static class Smoke
         var devices = Demo.Result("").Devices;
         var early = (Window)Activator.CreateInstance(indicatorType, (Action)(() => {}))!;
         indicatorType.GetField("_scanning", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(early, true);
-        indicatorType.GetMethod("Update")!.Invoke(early, new[] { Array.CreateInstance(typeof(TaskbarIndicatorSettings).Assembly.GetType("BatteryTray.Core.TaskbarDevice")!, 0), new TaskbarIndicatorSettings { Enabled = true } });
+        indicatorType.GetMethod("Update")!.Invoke(early, new object[] { Array.CreateInstance(typeof(TaskbarIndicatorSettings).Assembly.GetType("BatteryTray.Core.TaskbarDevice")!, 0), new TaskbarIndicatorSettings { Enabled = true } });
         if (early.IsVisible) throw new InvalidOperationException("The taskbar strip appeared before any taskbar layout was verified.");
         early.Close();
         Console.WriteLine("The taskbar strip stays hidden until a verified layout exists.");

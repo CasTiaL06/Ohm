@@ -47,6 +47,7 @@ Write-Host "Ohm $Version -> $OutDir"
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("ohm-build-" + [Guid]::NewGuid().ToString('N'))
 $setupDir = Join-Path $tmp 'setup'; $portableDir = Join-Path $tmp 'portable'; $vpkOut = Join-Path $tmp 'vpk'
 $project = Join-Path $root 'src\BatteryTray'
+function Clean-Build { foreach ($d in 'obj', 'bin') { $p = Join-Path $project $d; if (Test-Path $p) { Remove-Item $p -Recurse -Force } } }
 
 try {
     if (Test-Path $OutDir) { Remove-Item $OutDir -Recurse -Force }
@@ -60,8 +61,9 @@ try {
 
     # --- Setup (installed build: standard Windows user data folder, updater on when -Repository is given)
     Step 'Publish (Setup build)'
-    $setupArgs = @('-c', 'Release', '--nologo', '-v', 'q', '--no-incremental', "-p:Version=$Version")
+    $setupArgs = @('-c', 'Release', '--nologo', '-v', 'q', "-p:Version=$Version")
     if ($Repository) { $setupArgs += "-p:OhmRepository=$Repository" }
+    Clean-Build
     & $dotnet publish $project @setupArgs -o $setupDir
     if ($LASTEXITCODE) { Fail "dotnet publish (setup) failed ($LASTEXITCODE)." }
     if (-not (Test-Path (Join-Path $setupDir 'Ohm.exe'))) { Fail 'Ohm.exe is missing from the setup publish output.' }
@@ -86,7 +88,8 @@ try {
 
     # --- Portable (own build flag: Data folder next to the exe, updater off; never decided by the file name)
     Step 'Publish (Portable build)'
-    & $dotnet publish $project -c Release --nologo -v q --no-incremental "-p:Version=$Version" -p:OhmPortable=true -o $portableDir
+    Clean-Build
+    & $dotnet publish $project -c Release --nologo -v q "-p:Version=$Version" -p:OhmPortable=true -o $portableDir
     if ($LASTEXITCODE) { Fail "dotnet publish (portable) failed ($LASTEXITCODE)." }
     if (-not (Test-Path (Join-Path $portableDir 'Ohm.exe'))) { Fail 'Ohm.exe is missing from the portable publish output.' }
 
