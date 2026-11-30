@@ -1,0 +1,23 @@
+# Valores que a varredura aceita: dados ficticios dos testes e contatos publicos.
+# Um por linha, exatamente como aparecem no texto.
+00:11:22:33:44:55
+0a:1b:2c:3d:4e:5f
+11:22:33:44:55:66
+A0:B1:C2:D3:E4:F5
+A1:B2:C3:D4:E5:F6
+AA:BB:CC:DD:EE:01
+AA:BB:CC:DD:EE:02
+AA:BB:CC:DD:EE:FF
+C:\Users\fulana
+# contato publico do Joule (e-mail "dev", decidido em 2026-11-09)
+di[redacted-email]
+# autor da tabela de mouses Razer: a licenca MIT pede o aviso de copyright inteiro
+contact@zeldon.ru
+# as proprias regras do varrer.ps1
+sk_live_
+pk_live_
+github_pat_
+AA:BB:CC:DD:EE:03
+AA:BB:CC:DD:EE:04
+AA:BB:CC:DD:EE:05
+A1:B2:C3:D4:E5:F7

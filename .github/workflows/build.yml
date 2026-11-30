@@ -1,0 +1,64 @@
+name: Build
+
+# Push to main/master, pull requests and manual runs: tests + Setup/Portable packages as workflow artifacts.
+# Never creates a GitHub Release. Releases come from release.yml (tag vX.Y.Z, draft only).
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Version (central version + -ci.<run>)
+        id: ver
+        shell: pwsh
+        env:
+          RUN: ${{ github.run_number }}
+        run: |
+          $base = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
+          $v = "$base-ci.$env:RUN"
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Version: $v"
+
+      - name: Self-test (required)
+        run: dotnet run --project tools/diag -c Release -- --selftest
+
+      - name: Build app (Release)
+        run: dotnet build src/BatteryTray -c Release --nologo
+
+      # Needs an interactive desktop and a real taskbar; GitHub runners may not provide a reliable one.
+      # Informational only. It never replaces the manual Windows checklist (docs/WINDOWS-TEST-CHECKLIST-TR.md).
+      - name: UI smoke test (informational, does not block)
+        continue-on-error: true
+        run: dotnet run --project review-tests/OhmPanelSmoke -c Release
+
+      - name: Package Setup + Portable
+        shell: pwsh
+        run: ./tools/package.ps1 -Version '${{ steps.ver.outputs.version }}' -OutDir out/packages -SkipTests
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ohm-${{ steps.ver.outputs.version }}-win-x64
+          path: out/packages/*
+          if-no-files-found: error
+          retention-days: 30

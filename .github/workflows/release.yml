@@ -1,0 +1,64 @@
+name: Release (draft)
+
+# Tag vX.Y.Z -> validated build -> DRAFT GitHub Release with the packages.
+# Nothing is published automatically: review the draft and publish it yourself.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write   # create the draft release; only this job has it
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Validate tag, version and CHANGELOG
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$') { throw "Tag '$tag' is not vMAJOR.MINOR.PATCH[-suffix]." }
+          $v = $Matches[1]
+          $props = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
+          if ($props -ne $v) { throw "Tag version $v does not match Directory.Build.props ($props). Fix the version, then re-tag." }
+          $changelog = Get-Content CHANGELOG.md -Raw
+          $pattern = "(?ms)^## \[$([regex]::Escape($v))\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)"
+          if (-not ($changelog -match $pattern)) { throw "CHANGELOG.md has no '## [$v]' section." }
+          $Matches[1].Trim() | Set-Content notes.md -Encoding UTF8
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Self-test (required)
+        run: dotnet run --project tools/diag -c Release -- --selftest
+
+      - name: Package Setup + Portable
+        shell: pwsh
+        run: ./tools/package.ps1 -Version '${{ steps.ver.outputs.version }}' -Repository 'github.com/${{ github.repository }}' -OutDir out/packages -SkipTests
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ohm-${{ steps.ver.outputs.version }}-win-x64
+          path: out/packages/*
+          if-no-files-found: error
+
+      - name: Create DRAFT release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $files = (Get-ChildItem out/packages -File).FullName
+          $flags = @('--draft', '--verify-tag')
+          if ('${{ steps.ver.outputs.version }}' -match '-') { $flags += '--prerelease' }
+          gh release create $env:GITHUB_REF_NAME @files --title "Ohm ${{ steps.ver.outputs.version }}" --notes-file notes.md @flags

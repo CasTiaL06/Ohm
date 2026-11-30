@@ -1,0 +1,555 @@
+﻿using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using BatteryTray.Core;
+using RectPx = System.Drawing.Rectangle;
+
+namespace BatteryTray.Ui;
+
+internal sealed class TaskbarIndicatorWindow : Window
+{
+    private readonly StackPanel _items = new() { Orientation = Orientation.Horizontal };
+    private readonly DispatcherTimer _timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
+    private IReadOnlyList<TaskbarDevice> _rows = [];
+    private readonly List<Size> _sizes = new();
+    private TaskbarIndicatorSettings? _options;
+    private (IntPtr Shell, RectPx Bar, int Anchor, RectPx[] Occupied)? _layout;   // last verified layout, null = none
+    private string _anchorSource = "";
+    private Native.PixelRect _bounds;
+    private static int _layoutWorker, _helperRuns;
+    private static readonly SemaphoreSlim HelperSlot = new(1);
+    private readonly CancellationTokenSource _lifetime = new();
+    private long _nextDesktopRecovery, _nextRaise, _nextScan, _scanMsTotal, _scanMsMax;
+    private DateTime? _lastLayoutUtc;
+    private readonly Dictionary<string, long> _logTimes = new();
+
+    private IntPtr _hwnd;
+
+    private int? _lastCloak;
+    private bool _scanning, _closed;
+    private readonly TaskbarPlacementState _state = new();
+    private bool _nativeVisibilityLost, _shellUnavailable;
+    private int _width, _height, _failures, _failedTotal, _scans;
+    private string? _preference;
+    private string _lastDecisionKey = "", _freshReason = "first valid layout";
+
+    public TaskbarIndicatorWindow(Action openPanel)
+    {
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        Topmost = true;
+        Content = _items;
+
+        SourceInitialized += (_, _) =>
+        {
+            Native.MakeToolWindow(this, noActivate: true);
+            _hwnd = new WindowInteropHelper(this).Handle;
+            int result = Native.ExcludeTaskbarWindowFromPeek(_hwnd);
+            if (result != 0) LogHealth("peek attribute", $"HRESULT=0x{result:X8}; hwnd={_hwnd}.", critical: true);
+        };
+        _items.MouseLeftButtonUp += (_, _) =>
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(openPanel));
+        };
+        _timer.Tick += (_, _) => Scan();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _timer.Stop();
+            _lifetime.Cancel();
+            _lifetime.Dispose();
+        };
+    }
+
+
+    public void Update(IReadOnlyList<TaskbarDevice> rows, TaskbarIndicatorSettings options)
+    {
+        if (ReferenceEquals(_options, options) && _rows.Count == rows.Count &&
+            rows.Select((row, i) => row with { Percent = _rows[i].Percent }).SequenceEqual(_rows))
+        {
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (rows[i].Percent == _rows[i].Percent) continue;
+                var line = (StackPanel)_items.Children[i];
+                string value = FormatPercent(rows[i]);
+                ((TextBlock)line.Children[^1]).Text = value;
+                line.ToolTip = $"{rows[i].Name} · {value}";
+            }
+            _rows = rows;
+        }
+        else
+        {
+            _options = options;
+            _rows = rows;
+            _items.Children.Clear();
+            _sizes.Clear();
+            foreach (var row in rows)
+            {
+                var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(_items.Children.Count == 0 ? 0 : options.Spacing, 0, 0, 0),
+                    Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
+                var color = row.Low ? Color.FromRgb(255, 105, 115) : Colors.WhiteSmoke;
+                var ink = new SolidColorBrush(color);
+                line.Opacity = row.Inactive ? 0.65 : 1;
+                if (options.ShowDeviceIcons)
+                {
+                    var glyph = new System.Windows.Shapes.Path
+                    {
+                        Data = row.Charging && options.ShowChargingIcon ? Icons.Bolt : Icons.For(row.Kind),
+                        Fill = ink, Width = 20, Height = 20,
+                    };
+                    line.Children.Add(new Viewbox { Width = options.IconSize, Height = options.IconSize, Margin = new Thickness(0, 0, 4, 0), Child = glyph });
+                }
+                string value = FormatPercent(row);
+                var label = new TextBlock { Text = L.Code == "tr" ? "%100" : "100%", Foreground = ink, FontSize = options.TextSize,
+                    FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+                label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                label.MinWidth = label.DesiredSize.Width;
+                label.Text = value;
+                line.Children.Add(label);
+                line.ToolTip = $"{row.Name} · {value}";
+                _items.Children.Add(line);
+                line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                _sizes.Add(line.DesiredSize);
+            }
+            if (rows.Count == 0)
+            {
+                var empty = new TextBlock { Text = L.T("Sem dados", "No battery data"), FontSize = options.TextSize,
+                    Foreground = Brushes.WhiteSmoke, Margin = new Thickness(4, 0, 4, 0) };
+                _items.Children.Add(empty);
+                empty.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                _sizes.Add(empty.DesiredSize);
+            }
+        }
+        if (!_timer.IsEnabled)
+        {
+            _timer.Start();
+            Scan();
+        }
+    }
+
+    private static string FormatPercent(TaskbarDevice row) =>
+        row.Percent is int n ? (L.Code == "tr" ? $"%{n}" : $"{n}%") : "—";
+
+    private async void Scan()
+    {
+        if (_closed) return;
+        Place();
+        if (_scanning || Environment.TickCount64 < _nextScan || Native.IsTaskbarShellTransition(Native.ForegroundIdentity().Class) ||
+            ReadBar() is not { } geometry) return;
+
+        _scanning = true;
+        long started = Environment.TickCount64;
+        TaskbarScanResult? scan = null;
+        string? failure = null;
+        try
+        {
+            scan = await ReadLayoutAsync(geometry, _lifetime.Token);
+            if (_closed) return;
+            if (scan is null) failure = "the scan returned nothing (helper busy or unreadable output)";
+            else if (!scan.IsValid) { failure = scan.Failure ?? "the scan found no usable taskbar layout"; scan = null; }
+            else if (ReadBar() != geometry) { failure = "the taskbar geometry changed during the scan"; scan = null; }
+            else if (Native.IsTaskbarShellTransition(Native.ForegroundIdentity().Class)) { failure = "a shell transition was running during the scan"; scan = null; }
+        }
+        catch (Exception ex)
+        {
+            if (!_closed) failure = $"{ex.GetType().Name}: {ex.Message}";
+        }
+        finally { _scanning = false; }
+        if (_closed) return;
+
+        long elapsed = Environment.TickCount64 - started;
+        _scans++;
+        _scanMsTotal += elapsed;
+        _scanMsMax = Math.Max(_scanMsMax, elapsed);
+        if (_options?.PlacementDiagnostics == true && _scans % 50 == 0)
+            Log.Write($"Taskbar scan stats: scans={_scans}, failed={_failedTotal}, avg={_scanMsTotal / _scans} ms, max={_scanMsMax} ms, helper runs={Volatile.Read(ref _helperRuns)}.");
+
+        if (scan is not null)
+        {
+            _layout = (geometry.Shell, geometry.Bar, scan.Anchor, scan.Rectangles());
+            _anchorSource = scan.Source;
+            _lastLayoutUtc = DateTime.UtcNow;
+            _failures = 0;
+            Place(verified: true);
+            return;
+        }
+
+        // A failed scan proves nothing: it neither confirms nor cancels a pending move.
+        // It only slows the next attempt down so a stuck Explorer is not hammered.
+        _failures++;
+        _failedTotal++;
+        _nextScan = Environment.TickCount64 + Math.Min(60_000, 4_000 << Math.Min(_failures - 1, 4));
+        LogHealth("layout scan failed", $"{failure}; attempt {_failures}, next try in {(_nextScan - Environment.TickCount64) / 1000} s,", critical: true);
+    }
+
+    /// <summary>
+    /// The only place that decides where the window is and whether it is visible.
+    /// <paramref name="verified"/> is true only right after a fresh successful scan;
+    /// that is the only input that can move the strip to another side.
+    /// </summary>
+    private void Place(bool verified = false)
+    {
+        if (_closed) return;
+        var foreground = Native.ForegroundIdentity();
+        // Win+Tab, window previews, flyouts: leave everything exactly as it is.
+        if (Native.IsTaskbarShellTransition(foreground.Class)) return;
+
+        var cached = _layout;
+        var bar = cached is { Shell: var simulated, Bar: var simulatedBar } && simulated == IntPtr.Zero
+            ? (IntPtr.Zero, simulatedBar) : ReadBar();
+        if (bar is not { } current)
+        {
+            if (!_shellUnavailable) Log.Write("Taskbar shell temporarily unavailable; keeping the window state.");
+            _shellUnavailable = true;
+            return;
+        }
+        if (_shellUnavailable) Log.Write("Taskbar shell available again.");
+        _shellUnavailable = false;
+        if (current.Item1 != IntPtr.Zero && _options?.HideInFullscreen == true && Native.ForegroundIsFullscreen(this))
+        {
+            HideWithReason("fullscreen hiding enabled");
+            return;
+        }
+
+        // No layout verified for this exact taskbar yet (first start, resolution/DPI change,
+        // Explorer restart): never guess. Stay hidden, or leave an already visible strip alone
+        // only while it still lies inside the bar.
+        bool snapshotValid = cached is { } known && (known.Shell, known.Bar) == current;
+        if (!snapshotValid)
+        {
+            if (cached is { } stale)
+            {
+                Log.Write($"Taskbar geometry changed: {stale.Bar} → {current.Item2}; waiting for a verified layout.");
+                _layout = null;
+                _nextScan = 0;
+            }
+            _state.Invalidate();
+            _freshReason = "taskbar geometry changed";
+            if (IsVisible && !InsideBar(current.Item2)) HideWithReason("window left the taskbar and no layout is verified yet");
+            return;
+        }
+        var layout = cached!.Value;
+
+        var handle = new WindowInteropHelper(this);
+        IntPtr hwnd = handle.Handle == IntPtr.Zero ? handle.EnsureHandle() : handle.Handle;
+        var health = Native.TaskbarWindowHealth(hwnd, layout.Shell);
+        if (!health.Valid)
+        {
+            LogHealth("invalid HWND", $"hwnd={hwnd}; reopening through tray controller.", critical: true);
+            Close();
+            return;
+        }
+        if (health.CloakResult != 0)
+        {
+            LogHealth("cloak query", $"HRESULT=0x{health.CloakResult:X8}; hwnd={hwnd}, foreground={foreground}.", critical: true);
+            if (IsVisible) return;
+        }
+        else if (_lastCloak != health.Cloak)
+        {
+            if (_lastCloak.HasValue || health.Cloak != 0)
+                Log.Write($"Taskbar cloak changed: hwnd={hwnd}; cloak={health.Cloak}; native={health.Visible}; foreground={foreground}; bounds={_bounds}.");
+            _lastCloak = health.Cloak;
+        }
+        if (health.CloakResult == 0 && health.Cloak != 0)
+        {
+            long now = Environment.TickCount64;
+            if ((health.Cloak & 2) != 0 && now >= _nextDesktopRecovery)
+            {
+                _nextDesktopRecovery = now + 4000;
+                bool recovered = Native.RecoverTaskbarDesktop(hwnd, layout.Shell);
+                if (recovered) Log.Write($"Taskbar desktop recovered: hwnd={hwnd}; foreground={foreground}.");
+                else LogHealth("desktop deferred", $"hwnd={hwnd}; cloak={health.Cloak}; foreground={foreground}.", critical: true);
+            }
+            return;
+        }
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        int width = (int)Math.Ceiling(_sizes.Sum(size => size.Width) * dpi.DpiScaleX);
+        int height = (int)Math.Ceiling(_sizes.Max(size => size.Height) * dpi.DpiScaleY);
+        int gap = (int)Math.Ceiling(4 * dpi.DpiScaleX);
+        string preference = _options?.Placement ?? "auto";
+        if (width != _width || height != _height || preference != _preference)
+        {
+            // New content or preference: an event, not a flicker. Decide afresh.
+            _state.Invalidate();
+            if (_width != 0) _freshReason = "strip size or placement preference changed";
+            _width = width;
+            _height = height;
+            _preference = preference;
+        }
+
+        var room = TaskbarPlacement.Measure(layout.Bar, layout.Anchor, layout.Occupied, width, height, gap);
+        string hideReason = "no room on either side";
+        if (verified || !_state.Placed)
+        {
+            var roomy = TaskbarPlacement.Measure(layout.Bar, layout.Anchor, layout.Occupied, width + 2 * gap, height, gap);
+            var before = _state.Side;
+            var decision = _state.Observe(room, roomy, preference, Environment.TickCount64);
+            RecordDecision(layout, room, width, height, before, decision);
+            if (decision.Reason.Length > 0) hideReason = decision.Reason;
+        }
+
+        if (_state.Side is not { } side)
+        {
+            HideWithReason(hideReason);
+            return;
+        }
+        // While a move is only pending, the strip keeps its last verified position.
+        RectPx target = (side == TaskbarSide.Right ? room.Right : room.Left) ??
+            (IsVisible ? RectPx.FromLTRB(_bounds.Left, _bounds.Top, _bounds.Right, _bounds.Bottom) : RectPx.Empty);
+        if (target.IsEmpty) return;
+
+        var bounds = new Native.PixelRect(target.Left, target.Top, target.Right, target.Bottom);
+        if (!IsVisible)
+        {
+            // Keep WPF's own idea of the window in step with the target so the first
+            // frame can never appear anywhere else.
+            Left = bounds.Left / dpi.DpiScaleX;
+            Top = bounds.Top / dpi.DpiScaleY;
+            Width = bounds.Width / dpi.DpiScaleX;
+            Height = bounds.Height / dpi.DpiScaleY;
+            int initial = Native.PlaceTaskbarWindow(hwnd, bounds, reveal: false, raise: false);
+            if (initial != 0)
+            {
+                LogHealth("position failure", $"SetWindowPos={initial}; hwnd={hwnd}; bounds={bounds}.", critical: true);
+                return;
+            }
+            Show();
+            Log.Write($"Taskbar shown: side={side}, bounds={bounds}, dpi={dpi.PixelsPerInchX:0}.");
+            health = Native.TaskbarWindowHealth(hwnd, layout.Shell);
+        }
+        if (!health.Visible && !_nativeVisibilityLost)
+            Log.Write($"Taskbar native visibility lost: hwnd={hwnd}; foreground={foreground}; bounds={bounds}.");
+        _nativeVisibilityLost = !health.Visible;
+        if ((!health.Visible || health.BehindShell) && Native.TaskbarPreviewOverlaps(hwnd, bounds)) return;
+        // Raise above the shell only when a probe proves the strip is behind it, and not more than every 4 s.
+        bool raise = health.CloakResult == 0 && health.BehindShell && Environment.TickCount64 >= _nextRaise;
+        if (raise) _nextRaise = Environment.TickCount64 + 4000;
+        if (_bounds != bounds || Native.WindowRect(this) != bounds || !health.Visible || raise)
+        {
+            int error = Native.PlaceTaskbarWindow(hwnd, bounds, reveal: !health.Visible, raise: raise);
+            LogHealth(error == 0 ? "placement" : "position failure",
+                $"{_bounds} → {bounds}; side={side}, hwnd={hwnd}, shell={layout.Shell}, foreground={foreground}, WPF={IsVisible}, native={health.Visible}, cloak={health.Cloak}, dwm=0x{health.CloakResult:X8}, behindShell={health.BehindShell}, raised={raise}, error={error}, dpi={dpi.PixelsPerInchX:0}.",
+                critical: error != 0);
+            if (error != 0) return;
+            if (!health.Visible || raise)
+                Log.Write($"Taskbar recovered: native visible={health.Visible}; raised={raise}; bounds={bounds}.");
+            _nativeVisibilityLost = false;
+            _bounds = bounds;
+        }
+    }
+
+    /// <summary>Side changes, first placement and "no room" are always logged (rare); per-scan detail only with diagnostics on.</summary>
+    private void RecordDecision((IntPtr Shell, RectPx Bar, int Anchor, RectPx[] Occupied) layout, TaskbarRoom room,
+        int width, int height, TaskbarSide? before, TaskbarPlacementState.Decision decision)
+    {
+        string detail = $"bar={layout.Bar}, anchor={layout.Anchor} ({(_anchorSource.Length > 0 ? _anchorSource : "simulated")}), " +
+            $"occupied={layout.Occupied.Length}, need={width}x{height}px, free={room.Describe()}, " +
+            $"right={(room.Right is null ? "no" : "fits")}, left={(room.Left is null ? "no" : "fits")}.";
+        if (decision.Changed)
+        {
+            string why = decision.Reason == "first valid layout" ? _freshReason : decision.Reason;
+            _freshReason = "first valid layout";
+            Log.Write($"Taskbar side {before?.ToString() ?? "none"} → {decision.Side?.ToString() ?? "hidden"}: {why}; {detail}");
+            return;
+        }
+        if (decision.Side is null && decision.Reason.Length > 0)
+        {
+            LogHealth("no placement", $"{decision.Reason}; {detail}", critical: true);
+            return;
+        }
+        if (_options?.PlacementDiagnostics != true) return;
+        string key = $"{decision.Side}|{decision.Reason}|{room.Describe()}|{width}x{height}";
+        if (key == _lastDecisionKey) return;
+        _lastDecisionKey = key;
+        Log.Write($"Taskbar layout: side={decision.Side?.ToString() ?? "none"}{(decision.Reason.Length > 0 ? ", " + decision.Reason : "")}; {detail}");
+    }
+
+    private bool InsideBar(RectPx bar)
+    {
+        var window = Native.WindowRect(this);
+        var rect = RectPx.FromLTRB(window.Left, window.Top, window.Right, window.Bottom);
+        return !rect.IsEmpty && RectPx.Intersect(bar, rect) == rect;
+    }
+
+    private void HideWithReason(string reason)
+    {
+        if (!IsVisible) return;
+        Log.Write($"Taskbar hidden: {reason}; hwnd={_hwnd}; bounds={_bounds}.");
+        Hide();
+    }
+
+    private void LogHealth(string kind, string detail, bool critical = false)
+    {
+        if (!critical && _options?.PlacementDiagnostics != true) return;
+        long now = Environment.TickCount64;
+        if (_logTimes.TryGetValue(kind, out long previous) && now - previous < (critical ? 60000 : 2000)) return;
+        _logTimes[kind] = now;
+        Log.Write($"Taskbar {kind}: {detail} Last valid layout: {(_lastLayoutUtc is { } at ? at.ToString("O") : "never")}.");
+    }
+
+    private static (IntPtr Shell, RectPx Bar)? ReadBar()
+    {
+        IntPtr shell = FindWindow("Shell_TrayWnd", null);
+        if (shell == IntPtr.Zero || !GetWindowRect(shell, out var raw)) return null;
+        var shellHealth = Native.TaskbarWindowHealth(shell, IntPtr.Zero);
+        if (!shellHealth.Visible || shellHealth.CloakResult == 0 && shellHealth.Cloak != 0) return null;
+        var bar = RectPx.FromLTRB(raw.Left, raw.Top, raw.Right, raw.Bottom);
+        if (System.Windows.Forms.Screen.PrimaryScreen is not { } primary) return null;
+        var monitor = primary.Bounds;
+        bar = RectPx.Intersect(bar, monitor);
+        return bar.Height >= 18 && bar.Width >= monitor.Width / 2 ? (shell, bar) : null;
+    }
+
+    private static async Task<TaskbarScanResult?> ReadLayoutAsync((IntPtr Shell, RectPx Bar) geometry, CancellationToken cancellation)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        if (Interlocked.CompareExchange(ref _layoutWorker, 1, 0) == 0)
+        {
+            var scan = Task.Run(() =>
+            {
+                try { return ReadLayout(geometry); }
+                finally { Interlocked.Exchange(ref _layoutWorker, 0); }
+            });
+            try { return await scan.WaitAsync(timeout.Token); }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+            {
+                throw new TimeoutException("In-process UI Automation timed out.");
+            }
+        }
+
+        // A call stuck inside UIA owns the single in-process slot. Further scans use one
+        // disposable process, which can be stopped if Explorer stalls again. The caller
+        // backs off after each failure, so this cannot spawn processes in a tight loop.
+        if (!HelperSlot.Wait(0)) return null;
+        try
+        {
+            Interlocked.Increment(ref _helperRuns);
+            var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, AppInfo.Id + ".exe"))
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true
+            };
+            var (shell, bar) = geometry;
+            foreach (string arg in new[] { "--taskbar-layout-scan", shell.ToInt64().ToString(),
+                bar.X.ToString(), bar.Y.ToString(), bar.Width.ToString(), bar.Height.ToString() })
+                start.ArgumentList.Add(arg);
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start UI Automation helper.");
+            try
+            {
+                string json = await process.StandardOutput.ReadToEndAsync(timeout.Token);
+                await process.WaitForExitAsync(timeout.Token);
+                if (process.ExitCode != 0) throw new InvalidOperationException("UI Automation helper failed.");
+                return TaskbarScanResult.Parse(json);
+            }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+            {
+                throw new TimeoutException("UI Automation helper timed out.");
+            }
+            finally
+            {
+                if (!process.HasExited)
+                {
+                    try { process.Kill(); await process.WaitForExitAsync(); }
+                    catch (InvalidOperationException) when (process.HasExited) { }
+                }
+            }
+        }
+        finally { HelperSlot.Release(); }
+    }
+
+    internal static void RunLayoutScan(string[] args)
+    {
+        if (args.Length != 6 || !long.TryParse(args[1], out long shell) ||
+            !int.TryParse(args[2], out int x) || !int.TryParse(args[3], out int y) ||
+            !int.TryParse(args[4], out int width) || !int.TryParse(args[5], out int height) ||
+            ReadBar() != (new IntPtr(shell), new RectPx(x, y, width, height)))
+        {
+            Console.WriteLine(TaskbarScanResult.Failed("the helper did not see the same taskbar geometry").ToJson());
+            return;
+        }
+
+        Console.WriteLine(ReadLayout((new IntPtr(shell), new RectPx(x, y, width, height))).ToJson());
+    }
+
+    private static TaskbarScanResult ReadLayout((IntPtr Shell, RectPx Bar) geometry)
+    {
+        var (shell, bar) = geometry;
+        var occupied = new List<RectPx>();
+        int? trayLeft = null, chevronLeft = null;
+        string trayNote = "TrayNotifyWnd not found";
+        IntPtr tray = FindWindowEx(shell, IntPtr.Zero, "TrayNotifyWnd", null);
+        if (tray != IntPtr.Zero && GetWindowRect(tray, out var trayRect))
+        {
+            var trayBounds = RectPx.Intersect(bar, RectPx.FromLTRB(trayRect.Left, trayRect.Top, trayRect.Right, trayRect.Bottom));
+            if (!trayBounds.IsEmpty && trayBounds.Width < bar.Width / 2)
+            {
+                occupied.Add(trayBounds);
+                trayLeft = trayBounds.Left;
+                trayNote = $"TrayNotifyWnd at {trayBounds}";
+            }
+            else trayNote = $"TrayNotifyWnd rejected ({trayBounds})";
+        }
+        var condition = new OrCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+        var cache = new CacheRequest();
+        cache.Add(AutomationElement.BoundingRectangleProperty);
+        cache.Add(AutomationElement.IsOffscreenProperty);
+        cache.Add(AutomationElement.AutomationIdProperty);
+        AutomationElementCollection controls;
+        using (cache.Activate())
+            controls = AutomationElement.FromHandle(shell).FindAll(TreeScope.Descendants, condition);
+        int visibleControls = 0;
+        foreach (AutomationElement control in controls)
+        {
+            if (control.Cached.IsOffscreen) continue;
+            var r = control.Cached.BoundingRectangle;
+            if (r.IsEmpty) continue;
+            var candidate = RectPx.FromLTRB((int)Math.Floor(r.Left), (int)Math.Floor(r.Top),
+                (int)Math.Ceiling(r.Right), (int)Math.Ceiling(r.Bottom));
+            if (!candidate.IntersectsWith(bar)) continue;
+            string id = control.Cached.AutomationId;
+            if (candidate.Left > bar.Left + bar.Width / 2 &&
+                (id.Contains("Chevron", StringComparison.OrdinalIgnoreCase) ||
+                id.Contains("HiddenIcons", StringComparison.OrdinalIgnoreCase) ||
+                id.Contains("OverflowButton", StringComparison.OrdinalIgnoreCase)))
+                chevronLeft = Math.Min(chevronLeft ?? int.MaxValue, candidate.Left);
+            occupied.Add(candidate);
+            visibleControls++;
+        }
+        // Two different failures, reported separately: nothing visible at all, or no tray anchor.
+        if (visibleControls == 0)
+            return TaskbarScanResult.Failed($"Explorer reported no visible taskbar controls ({controls.Count} found, {trayNote})");
+        bool useChevron = chevronLeft is int caret && (trayLeft is null || caret <= trayLeft + 24);
+        int? anchor = useChevron ? chevronLeft : trayLeft;
+        if (anchor is not int x)
+            return TaskbarScanResult.Failed($"tray anchor not found ({trayNote}; no hidden-icons button among {visibleControls} visible controls)");
+        return TaskbarScanResult.Success(x, useChevron ? "hidden-icons button" : "tray window", occupied);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinRect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string className, string? title);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string? title);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr window, out WinRect rect);
+}

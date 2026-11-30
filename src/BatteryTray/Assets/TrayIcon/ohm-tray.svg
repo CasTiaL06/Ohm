@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <title>Ohm</title>
+  <rect x="2.5" y="7.5" width="24.5" height="17" rx="5" fill="none" stroke="#f6f6f6" stroke-width="3.5"/>
+  <path fill="#f6f6f6" d="M27 12h4v8h-4zM21 1 9 17.5h6L9 31l13-17h-6z"/>
+</svg>
