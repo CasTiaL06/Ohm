@@ -506,6 +506,18 @@ internal static partial class SelfTest
             TaskbarScanResult.Parse(TaskbarScanResult.Failed("tray anchor not found").ToJson()) is { IsValid: false, Failure: "tray anchor not found" } &&
             TaskbarScanResult.Parse("") is null && TaskbarScanResult.Parse("not json") is null &&
             !TaskbarScanResult.Success(0, "x", [weather]).IsValid);
+        var tbPol = new TaskbarRaisePolicy();
+        bool tbTen = Enumerable.Range(0, 10).All(i => tbPol.TryRaise(i * 200L, out _));
+        bool tbEleventh = !tbPol.TryRaise(2000, out bool tbCooldown) && tbCooldown;
+        bool tbPaused = !tbPol.TryRaise(3000, out _) && !tbPol.TryRaise(5999, out _);
+        Check("z-order raises need 120 ms spacing, pause 4 s after ten in ten seconds, then resume",
+            tbTen && tbEleventh && tbPaused && tbPol.TryRaise(6000, out _)
+            && new Func<bool>(() => { var p = new TaskbarRaisePolicy(); return p.TryRaise(0, out _) && !p.TryRaise(100, out _) && p.TryRaise(120, out _); })()
+            && TaskbarRaisePolicy.SettleOffsetsMs.Zip(TaskbarRaisePolicy.SettleOffsetsMs.Skip(1), (a, b) => a < b).All(ok => ok)
+            && TaskbarRaisePolicy.SettleOffsetsMs[^1] <= 1000);
+        Check("memory probe reports working set, private bytes and managed heap separately",
+            MemoryProbe.Describe() is { } tbMemory && tbMemory.StartsWith("Memory: workingSet=") && tbMemory.Contains(", private=")
+            && tbMemory.Contains(", managedHeap=") && tbMemory.Contains("handles="));
         Check("missing taskbar setting is disabled across settings deserialization",
             !System.Text.Json.JsonSerializer.Deserialize<Settings>("{}")!.TaskbarIndicator.Enabled &&
             !System.Text.Json.JsonSerializer.Deserialize<Settings>("""{"taskbarIndicator":{}}""")!.TaskbarIndicator.Enabled);

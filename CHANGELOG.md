@@ -12,11 +12,17 @@ First Ohm build prepared for GitHub distribution. Not yet verified on real Windo
 - Taskbar indicator: failed or skipped UI Automation scans no longer reset the pending right/left decision, and they are never counted as verification. Moving needs repeated confirmation in both directions.
 - The Setup no longer turns on "Start with Windows" at install; it stays off until you enable it.
 
+### Fixed (stability, from real Windows logs)
+- Taskbar indicator flicker: Explorer puts the taskbar back above the strip when the foreground window changes (browser click, tray click, panel, end of Win+Tab). The strip was only put back by a 2 s timer limited to once per 4 s, so it stayed hidden for seconds. A foreground change now schedules a few short checks (40, 150, 400, 1000 ms); the strip is raised only when a check proves the taskbar is above it, with a z-order-only call (no move or resize) and a loop guard.
+- The "recovered" line was written to the log on every raise even with diagnostics off; it is now diagnostics-only.
+
 ### Added
+- Diagnostics (when "log placement changes" is on): reason and kind of each window call, milliseconds since the last foreground change, shell-transition start/end, foreground window class changes (class names only, never titles), and a `Memory:` line every 5 minutes (working set, private bytes, managed heap, GC counts, handles, threads, same-name processes).
 - Windows x64 Setup (Velopack) and Portable (ZIP and single EXE) packages built by GitHub Actions (`tools/package.ps1`).
 - Portable build: settings and logs in a `Data` folder next to `Ohm.exe`, no updater, its own autostart entry, a clear message if the folder is not writable.
 - Taskbar placement diagnostics: first layout, free space per side, side-change reasons, hide/show reasons, scan failures and scan timing (see `docs/TANILAMA-TR.md`).
 - Update checks read GitHub Releases only for the repository the release build was made for.
 
 ### Changed
+- Release builds use non-concurrent GC and no tiered PGO. RAM effect not measured yet; compare the `Memory:` lines between builds.
 - Single version source (`Directory.Build.props`).

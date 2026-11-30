@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 namespace BatteryTray.Core;
 
 /// <summary>Log simples em arquivo, best-effort. Nunca lanca.</summary>
@@ -42,7 +42,7 @@ public static class Log
             return string.Join(Environment.NewLine, new[] { AppPaths.LogFile + ".old", AppPaths.LogFile }
                 .Where(File.Exists)
                 .SelectMany(File.ReadLines)
-                .Where(line => line.Length > 21 && line.AsSpan(21).StartsWith("Taskbar ", StringComparison.Ordinal))
+                .Where(line => line.Length > 21 && (line.AsSpan(21).StartsWith("Taskbar ", StringComparison.Ordinal) || line.AsSpan(21).StartsWith("Memory ", StringComparison.Ordinal)))
                 .TakeLast(300));
         }
     }

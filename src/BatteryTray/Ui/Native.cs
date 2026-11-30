@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -337,6 +337,24 @@ internal static class Native
         return SetWindowPos(hwnd, raise ? new IntPtr(-1) : IntPtr.Zero, bounds.Left, bounds.Top,
             bounds.Width, bounds.Height, flags) ? 0 : Math.Max(1, Marshal.GetLastWin32Error());
     }
+
+    /// <summary>Z-order only: back to the top of the topmost band. No move, no resize, no activation.</summary>
+    internal static int RaiseTaskbarWindow(IntPtr hwnd)
+    {
+        const uint noMove = 0x0002;
+        return SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, noMove | SWP_NOSIZE | SWP_NOACTIVATE) ? 0 : Math.Max(1, Marshal.GetLastWin32Error());
+    }
+
+    internal delegate void WinEventProc(IntPtr hook, uint eventId, IntPtr hwnd, int objectId, int childId, uint thread, uint time);
+
+    /// <summary>Documented out-of-context WinEvent hook for "foreground window changed" only (EVENT_SYSTEM_FOREGROUND). Not injected into any process.</summary>
+    internal static IntPtr HookForegroundChanges(WinEventProc callback) =>
+        SetWinEventHook(0x0003, 0x0003, IntPtr.Zero, callback, 0, 0, 0 /* WINEVENT_OUTOFCONTEXT */);
+
+    internal static void Unhook(IntPtr hook) { if (hook != IntPtr.Zero) UnhookWinEvent(hook); }
+
+    [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc callback, uint process, uint thread, uint flags);
+    [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
 
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);

@@ -26,3 +26,7 @@ Yalnızca `Taskbar` ile başlayan satırlar yeterlidir. Satırlarda kullanıcı 
 - `Taskbar layout scan failed:` UI Automation hatası ve nedeni, sonraki deneme süresi.
 - `Taskbar shown/hidden/recovered/native visibility lost/cloak changed:` görünürlük olayları.
 - `Taskbar scan stats:` tarama sayısı, ortalama ve en uzun süre (yalnızca tanılama açıkken, her 50 taramada).
+- `Taskbar placement: reason=… setWindowPos=z-order only|move … msSinceForegroundChange=…:` pencere çağrısının nedeni ve sonucu; son ön plan değişikliğinden kaç ms sonra yapıldığı.
+- `Taskbar foreground changed: class=…` ve `Taskbar shell transition started/ended:` ön plan penceresi sınıfı (başlık yazılmaz) ve Win+Tab benzeri geçişler.
+- `Taskbar z-order contention:` görev çubuğu 10 saniyede 10 kez göstergenin üstüne çıktı; yükseltmeler 4 saniye durdu.
+- `Memory:` (her 5 dakikada, yalnızca tanılama açıkken) `workingSet`, `private`, `managedHeap` ayrı ölçümlerdir; birbirinin yerine kullanılmaz. Günlük dosyasındaki `Memory` satırları da "Görev çubuğu günlüğü" dışa aktarmasına dahildir.

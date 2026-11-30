@@ -850,9 +850,28 @@ public sealed class TrayController : IDisposable
         _trayHoverCard?.Hide();
     }
 
+    private DispatcherTimer? _memoryTimer;
+
+    /// <summary>Memory numbers in the log every 5 minutes, only while placement diagnostics is on. Read-only.</summary>
+    private void SyncMemoryProbe(bool on)
+    {
+        if (!on)
+        {
+            _memoryTimer?.Stop();
+            _memoryTimer = null;
+            return;
+        }
+        if (_memoryTimer is not null) return;
+        _memoryTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(5) };
+        _memoryTimer.Tick += (_, _) => { if (!_disposed) Log.Write(MemoryProbe.Describe()); };
+        _memoryTimer.Start();
+        Log.Write(MemoryProbe.Describe());
+    }
+
     private void UpdateTaskbarIndicator()
     {
         var options = _settings.TaskbarIndicator;
+        SyncMemoryProbe(options.PlacementDiagnostics);
         if (!options.Enabled)
         {
             CloseTaskbarIndicator();

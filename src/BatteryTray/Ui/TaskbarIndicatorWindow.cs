@@ -26,11 +26,17 @@ internal sealed class TaskbarIndicatorWindow : Window
     private static int _layoutWorker, _helperRuns;
     private static readonly SemaphoreSlim HelperSlot = new(1);
     private readonly CancellationTokenSource _lifetime = new();
-    private long _nextDesktopRecovery, _nextRaise, _nextScan, _scanMsTotal, _scanMsMax;
+    private long _nextDesktopRecovery, _nextScan, _scanMsTotal, _scanMsMax, _foregroundTick;
     private DateTime? _lastLayoutUtc;
     private readonly Dictionary<string, long> _logTimes = new();
 
-    private IntPtr _hwnd;
+    private IntPtr _hwnd, _foregroundHook;
+    private Native.WinEventProc? _foregroundProc;   // kept alive for the native hook
+    private readonly DispatcherTimer _settle = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(TaskbarRaisePolicy.SettleOffsetsMs[0]) };
+    private readonly TaskbarRaisePolicy _raise = new();
+    private int _settleStep;
+    private bool _inTransition;
+    private string _lastForegroundClass = "";
 
     private int? _lastCloak;
     private bool _scanning, _closed;
@@ -63,10 +69,14 @@ internal sealed class TaskbarIndicatorWindow : Window
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(openPanel));
         };
         _timer.Tick += (_, _) => Scan();
+        _settle.Tick += (_, _) => SettleProbe();
         Closed += (_, _) =>
         {
             _closed = true;
             _timer.Stop();
+            _settle.Stop();
+            Native.Unhook(_foregroundHook);
+            _foregroundHook = IntPtr.Zero;
             _lifetime.Cancel();
             _lifetime.Dispose();
         };
@@ -134,6 +144,7 @@ internal sealed class TaskbarIndicatorWindow : Window
         if (!_timer.IsEnabled)
         {
             _timer.Start();
+            InstallForegroundHook();
             Scan();
         }
     }
@@ -203,7 +214,17 @@ internal sealed class TaskbarIndicatorWindow : Window
         if (_closed) return;
         var foreground = Native.ForegroundIdentity();
         // Win+Tab, window previews, flyouts: leave everything exactly as it is.
-        if (Native.IsTaskbarShellTransition(foreground.Class)) return;
+        if (Native.IsTaskbarShellTransition(foreground.Class))
+        {
+            if (!_inTransition && DiagOn) Log.Write($"Taskbar shell transition started: class={foreground.Class}; the strip is left as it is.");
+            _inTransition = true;
+            return;
+        }
+        if (_inTransition)
+        {
+            _inTransition = false;
+            if (DiagOn) Log.Write($"Taskbar shell transition ended: foreground class={foreground.Class}; checking the strip's z-order.");
+        }
 
         var cached = _layout;
         var bar = cached is { Shell: var simulated, Bar: var simulatedBar } && simulated == IntPtr.Zero
@@ -333,21 +354,75 @@ internal sealed class TaskbarIndicatorWindow : Window
             Log.Write($"Taskbar native visibility lost: hwnd={hwnd}; foreground={foreground}; bounds={bounds}.");
         _nativeVisibilityLost = !health.Visible;
         if ((!health.Visible || health.BehindShell) && Native.TaskbarPreviewOverlaps(hwnd, bounds)) return;
-        // Raise above the shell only when a probe proves the strip is behind it, and not more than every 4 s.
-        bool raise = health.CloakResult == 0 && health.BehindShell && Environment.TickCount64 >= _nextRaise;
-        if (raise) _nextRaise = Environment.TickCount64 + 4000;
-        if (_bounds != bounds || Native.WindowRect(this) != bounds || !health.Visible || raise)
+        // Raise above the shell only when a probe proves the taskbar is above the strip (GW_HWNDPREV walk),
+        // and only through TaskbarRaisePolicy. Exact same bounds and already visible: z-order call only.
+        bool behind = health.CloakResult == 0 && health.BehindShell;
+        bool raise = false;
+        if (behind)
         {
-            int error = Native.PlaceTaskbarWindow(hwnd, bounds, reveal: !health.Visible, raise: raise);
+            raise = _raise.TryRaise(Environment.TickCount64, out bool contention);
+            if (contention)
+                LogHealth("z-order contention", "the taskbar was put back above the strip 10 times in 10 s; pausing raises for 4 s.", critical: true);
+        }
+        bool moved = _bounds != bounds || Native.WindowRect(this) != bounds || !health.Visible;
+        if (moved || raise)
+        {
+            string reason = !health.Visible ? "native window hidden" : _bounds != bounds ? "bounds changed" :
+                moved ? "window rect differs from target" : "taskbar was above the strip";
+            long since = _foregroundTick == 0 ? -1 : Environment.TickCount64 - _foregroundTick;
+            int error = moved ? Native.PlaceTaskbarWindow(hwnd, bounds, reveal: !health.Visible, raise: raise) : Native.RaiseTaskbarWindow(hwnd);
             LogHealth(error == 0 ? "placement" : "position failure",
-                $"{_bounds} → {bounds}; side={side}, hwnd={hwnd}, shell={layout.Shell}, foreground={foreground}, WPF={IsVisible}, native={health.Visible}, cloak={health.Cloak}, dwm=0x{health.CloakResult:X8}, behindShell={health.BehindShell}, raised={raise}, error={error}, dpi={dpi.PixelsPerInchX:0}.",
-                critical: error != 0);
+                $"reason={reason}; {_bounds} → {bounds}; side={side}, hwnd={hwnd}, shell={layout.Shell}, foreground={foreground}, WPF={IsVisible}, native={health.Visible}, cloak={health.Cloak}, dwm=0x{health.CloakResult:X8}, behindShell={health.BehindShell}, raised={raise}, setWindowPos={(moved ? "move" : "z-order only")}, msSinceForegroundChange={since}, error={error}, dpi={dpi.PixelsPerInchX:0}.",
+                critical: error != 0, everyCall: error == 0);
             if (error != 0) return;
-            if (!health.Visible || raise)
-                Log.Write($"Taskbar recovered: native visible={health.Visible}; raised={raise}; bounds={bounds}.");
             _nativeVisibilityLost = false;
             _bounds = bounds;
         }
+    }
+
+    private bool DiagOn => _options?.PlacementDiagnostics == true;
+
+    /// <summary>
+    /// Explorer puts the taskbar back on top of the topmost band when the foreground window changes, which hides the strip.
+    /// So a foreground change (documented WinEvent, no injection) schedules a few short probes instead of waiting for the
+    /// 2 s scan timer. A probe only acts when the strip really is behind the taskbar; otherwise it does nothing.
+    /// </summary>
+    private void InstallForegroundHook()
+    {
+        if (_foregroundHook != IntPtr.Zero) return;
+        _foregroundProc = OnForegroundChanged;
+        _foregroundHook = Native.HookForegroundChanges(_foregroundProc);
+        if (_foregroundHook == IntPtr.Zero) LogHealth("foreground hook", "SetWinEventHook failed; falling back to the 2 s timer only.", critical: true);
+    }
+
+    private void OnForegroundChanged(IntPtr hook, uint eventId, IntPtr hwnd, int objectId, int childId, uint thread, uint time)
+    {
+        try
+        {
+            if (_closed) return;
+            _foregroundTick = Environment.TickCount64;
+            if (DiagOn)
+            {
+                string name = Native.ForegroundIdentity().Class;
+                if (name != _lastForegroundClass) { _lastForegroundClass = name; Log.Write($"Taskbar foreground changed: class={name}."); }
+            }
+            _settleStep = 0;
+            _settle.Stop();
+            _settle.Interval = TimeSpan.FromMilliseconds(TaskbarRaisePolicy.SettleOffsetsMs[0]);
+            _settle.Start();
+        }
+        catch (Exception ex) { LogHealth("foreground hook", $"{ex.GetType().Name}: {ex.Message}", critical: true); }
+    }
+
+    private void SettleProbe()
+    {
+        _settle.Stop();
+        if (_closed) return;
+        Place();
+        var offsets = TaskbarRaisePolicy.SettleOffsetsMs;
+        if (++_settleStep >= offsets.Length) return;
+        _settle.Interval = TimeSpan.FromMilliseconds(offsets[_settleStep] - offsets[_settleStep - 1]);
+        _settle.Start();
     }
 
     /// <summary>Side changes, first placement and "no room" are always logged (rare); per-scan detail only with diagnostics on.</summary>
@@ -390,11 +465,11 @@ internal sealed class TaskbarIndicatorWindow : Window
         Hide();
     }
 
-    private void LogHealth(string kind, string detail, bool critical = false)
+    private void LogHealth(string kind, string detail, bool critical = false, bool everyCall = false)
     {
         if (!critical && _options?.PlacementDiagnostics != true) return;
         long now = Environment.TickCount64;
-        if (_logTimes.TryGetValue(kind, out long previous) && now - previous < (critical ? 60000 : 2000)) return;
+        if (!everyCall && _logTimes.TryGetValue(kind, out long previous) && now - previous < (critical ? 60000 : 2000)) return;
         _logTimes[kind] = now;
         Log.Write($"Taskbar {kind}: {detail} Last valid layout: {(_lastLayoutUtc is { } at ? at.ToString("O") : "never")}.");
     }
