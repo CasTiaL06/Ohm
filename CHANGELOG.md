@@ -3,6 +3,32 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 The version number lives only in `Directory.Build.props`. A release tag `vX.Y.Z` must match it and have a section here.
 
+## [0.1.4] - unreleased
+
+Diagnostics and root-cause work after the 0.1.2 Windows test. The taskbar flicker is NOT claimed as fixed; see docs/TASKBAR-ZORDER-TR.md for what Windows allows.
+
+### Fixed
+- The taskbar log export dropped every `Memory:` line (the filter looked for "Memory " with a space). It now keeps them, so the memory numbers in the log are visible.
+
+### Changed
+- Reverted the experimental `ConcurrentGarbageCollection=false` and `TieredPGO=false` (no measured benefit; RAM was higher in the next test).
+- A foreground change now also checks the strip immediately, before the short follow-up checks.
+- `ForegroundStaging` (seen right before the Task View window in a real log) counts as a shell transition.
+
+### Added
+- Diagnostics: Ohm's own windows are named in the foreground log (strip, panel, ...; never titles); panel hide reason and whether the panel was still active; strip state at the start and end of a shell transition (cloak, taskbar above strip, foreground window above strip); memory lines at diagnostics on, strip created/closed and panel created/released, with what is alive.
+
+## [0.1.3] - unreleased
+
+Release system. App code, design and the taskbar fixes of 0.1.2 are unchanged. No earlier tag has Setup/Portable files attached.
+
+### Changed
+- A `vX.Y.Z` tag now builds, runs the self-test, packages and creates a **draft** GitHub Release with Setup, Portable (ZIP and EXE), `SHA256SUMS.txt` and the Velopack updater files attached. It is titled "[Beta] Ohm vX.Y.Z" and marked Pre-release for 0.x and `-suffix` versions; the notes come from this file. Nothing is published until you press "Publish release".
+- If publishing fails midway, the incomplete draft is removed (the tag is kept).
+- The tag/version mismatch error now says exactly what to edit.
+- GitHub Actions moved to Node 24 versions (checkout v6, setup-dotnet v5, upload-artifact v6).
+- The informational UI smoke test is its own job, so a failure shows as a red job instead of a hidden "exit code 1" annotation on a green build. It never blocks packages or releases.
+
 ## [0.1.2] - unreleased
 
 Stability fixes from the first real Windows test. Tags v0.1.0 and v0.1.1 were never released (v0.1.1 was tagged before its version and changelog entry existed).

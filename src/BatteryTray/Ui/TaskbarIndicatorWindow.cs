@@ -216,14 +216,14 @@ internal sealed class TaskbarIndicatorWindow : Window
         // Win+Tab, window previews, flyouts: leave everything exactly as it is.
         if (Native.IsTaskbarShellTransition(foreground.Class))
         {
-            if (!_inTransition && DiagOn) Log.Write($"Taskbar shell transition started: class={foreground.Class}; the strip is left as it is.");
+            if (!_inTransition && DiagOn) Log.Write($"Taskbar shell transition started: class={foreground.Class}; the strip is left as it is. {StripState(foreground.Handle)}");
             _inTransition = true;
             return;
         }
         if (_inTransition)
         {
             _inTransition = false;
-            if (DiagOn) Log.Write($"Taskbar shell transition ended: foreground class={foreground.Class}; checking the strip's z-order.");
+            if (DiagOn) Log.Write($"Taskbar shell transition ended: foreground class={foreground.Class}; checking the strip's z-order. {StripState(foreground.Handle)}");
         }
 
         var cached = _layout;
@@ -387,6 +387,26 @@ internal sealed class TaskbarIndicatorWindow : Window
     /// So a foreground change (documented WinEvent, no injection) schedules a few short probes instead of waiting for the
     /// 2 s scan timer. A probe only acts when the strip really is behind the taskbar; otherwise it does nothing.
     /// </summary>
+    /// <summary>Diagnostics only: tells DWM cloak, taskbar-above-strip and foreground-window-above-strip apart.</summary>
+    private string StripState(IntPtr foregroundWindow)
+    {
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        var health = Native.TaskbarWindowHealth(hwnd, _layout?.Shell ?? IntPtr.Zero);
+        return $"strip: native={health.Visible}, cloak={health.Cloak}, dwm=0x{health.CloakResult:X8}, taskbarAboveStrip={health.BehindShell}, foregroundWindowAboveStrip={Native.IsAbove(foregroundWindow, hwnd)}.";
+    }
+
+    /// <summary>"" for other programs; for Ohm's own windows the window type (never a title).</summary>
+    private string OwnWindowRole(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero) return "";
+        if (handle == new WindowInteropHelper(this).Handle) return "strip";
+        var app = System.Windows.Application.Current;
+        if (app is null) return "";
+        foreach (Window window in app.Windows)
+            if (new WindowInteropHelper(window).Handle == handle) return window.GetType().Name;
+        return "";
+    }
+
     private void InstallForegroundHook()
     {
         if (_foregroundHook != IntPtr.Zero) return;
@@ -403,9 +423,12 @@ internal sealed class TaskbarIndicatorWindow : Window
             _foregroundTick = Environment.TickCount64;
             if (DiagOn)
             {
-                string name = Native.ForegroundIdentity().Class;
+                var current = Native.ForegroundIdentity();
+                string role = OwnWindowRole(current.Handle);
+                string name = role.Length > 0 ? $"{current.Class} (Ohm {role})" : current.Class;
                 if (name != _lastForegroundClass) { _lastForegroundClass = name; Log.Write($"Taskbar foreground changed: class={name}."); }
             }
+            Place();   // first look right away (no timer); the short follow-up checks below catch a later raise by Explorer
             _settleStep = 0;
             _settle.Stop();
             _settle.Interval = TimeSpan.FromMilliseconds(TaskbarRaisePolicy.SettleOffsetsMs[0]);

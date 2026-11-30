@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -117,7 +117,7 @@ public partial class PanelWindow : Window
         {
             if (_closing || !IsVisible || _showcase || _taskbarOptionsOpen) return;
             _hiddenByDeactivateAt = DateTime.UtcNow;
-            Dismiss();
+            Dismiss("lost activation");
         };
         IsVisibleChanged += (_, _) =>
         {
@@ -135,7 +135,7 @@ public partial class PanelWindow : Window
         };
         _outsideCheck.Tick += (_, _) => CheckOutside();
         ReadingPill.IsVisibleChanged += (_, _) => UpdateRefreshAnimation();
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) Dismiss(); };
+        KeyDown += (_, e) => { if (e.Key == Key.Escape) Dismiss("escape key"); };
         SizeChanged += (_, _) => { if (IsVisible) AnchorToPrimary(); };
         DpiChanged += (_, _) => { if (IsVisible) Dispatcher.BeginInvoke(() => AnchorToPrimary()); };
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
@@ -184,7 +184,7 @@ public partial class PanelWindow : Window
         if (pressedNow || DateTime.UtcNow - _lastInsideAt > AutoCloseAfter)
         {
             _hiddenByDeactivateAt = DateTime.UtcNow; // o mesmo clique no icone nao reabre
-            Dismiss();
+            Dismiss(pressedNow ? "click outside" : "auto-close, mouse away");
         }
     }
 
@@ -475,7 +475,7 @@ public partial class PanelWindow : Window
 
     public void Toggle()
     {
-        if (IsVisible && !_dismissing) { Dismiss(); return; }
+        if (IsVisible && !_dismissing) { Dismiss("tray icon toggle"); return; }
         // O clique no icone tira o foco do painel antes de chegar aqui: sem
         // esta janela, o painel fecharia e reabriria no mesmo clique.
         if (DateTime.UtcNow - _hiddenByDeactivateAt < TimeSpan.FromMilliseconds(300)) return;
@@ -503,18 +503,29 @@ public partial class PanelWindow : Window
     private bool _dismissing;
 
     /// <summary>Fecha descendo e esmaecendo (150 ms, mais rapido do que abre) e so entao esconde.</summary>
-    public void Dismiss()
+    public void Dismiss(string reason = "unspecified")
     {
         if (!IsVisible || _dismissing) return;
-        if (!Motion.Enabled || _closing) { Hide(); return; }
+        _dismissReason = reason;
+        if (!Motion.Enabled || _closing) { LogHide(); Hide(); return; }
         _dismissing = true;
         Motion.Run(Slide, TranslateTransform.YProperty, null, 10, 150, Motion.In);
         Motion.Run(Body, OpacityProperty, null, 0, 150, Motion.In, () =>
         {
             if (!_dismissing) return; // reabriu no meio
             _dismissing = false;
+            LogHide();
             Hide();
         });
+    }
+
+    private string _dismissReason = "unspecified";
+
+    /// <summary>Diagnostics only: hiding the panel while it is still the active window makes Windows pick another window to activate.</summary>
+    private void LogHide()
+    {
+        if (_settings.TaskbarIndicator.PlacementDiagnostics)
+            Log.Write($"Taskbar panel hiding: reason={_dismissReason}, panelIsActive={IsActive}.");
     }
 
     private void AnchorToPrimary(bool beforeShow = false)

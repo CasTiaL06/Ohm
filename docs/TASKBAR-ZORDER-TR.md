@@ -1,0 +1,30 @@
+# Görev çubuğu göstergesi: Z-order sınırları ve alternatifler
+
+Bu belge `Ohm-taskbar-log2.txt` (Windows 11, build 26300) ve kaynak kod okumasına dayanır. "Doğrulandı" yazmayan her şey kanıtlanmamış çıkarımdır.
+
+## Logdan kesin olanlar
+- Her `placement` satırında `foreground=Shell_TrayWnd`, `behindShell=True`, `setWindowPos=z-order only`, `msSinceForegroundChange=46–62`. Gösterge koordinatı hiç değişmiyor, DWM cloak 0, pencere yeniden oluşturulmuyor.
+- Görev çubuğu **etkinleştirildiğinde** (tray ikonuna veya görev çubuğuna tıklama) Explorer onu üst katmanın en üstüne alıyor ve gösterge altında kalıyor. Biz ~50 ms sonra geri yükseltiyoruz. Yanıp sönme bu aralıktır (yaklaşık 3 kare).
+- Göstergeye tıklayıp paneli açmak (`Chrome → Ohm paneli`) logda `Shell_TrayWnd` etkinleşmesi üretmiyor, yani o an yükseltme gerekmiyor.
+- Win+Tab: `ForegroundStaging` ardından `XamlExplorerHostIslandWindow`. Bitince `Chrome` ön plana dönüyor ve gösterge ~47 ms'de geri yükseltiliyor.
+
+## Windows'un desteklenen API'leriyle önlenemeyenler
+1. **Görev çubuğu etkinleşince üste çıkması.** Görev çubuğu ve gösterge aynı "topmost" katmanında. Bir topmost pencere etkinleşince katmanın en üstüne gider. Etkinleşmeyi biz engelleyemeyiz. Belgelenmiş API ile yapılabilecek en iyisi tepkiyi hızlandırmaktır: şu an foreground olayında hemen bir kontrol, sonra 40/150/400/1000 ms. Hızlandırma sorunu ortadan kaldırmaz.
+2. **Win+Tab sırasında görünmemek.** Task View'ın XAML adası görev çubuğunu da sahiplenen daha yüksek bir pencere katmanında çalışıyor olabilir. Normal masaüstü katmanındaki bir pencere, TOPMOST olsa bile ondan yukarı çıkamaz. (Bu katman yapısı belgelenmemiştir; çıkarım.) Görev çubuğunun görünür kalması Explorer'ın kendi ayrıcalığıdır. Yeni tanılama satırı `foregroundWindowAboveStrip` ve `cloak` ile bunun cloak mı yoksa katman mı olduğunu ayıracak.
+
+## Değerlendirilen alternatifler
+| Seçenek | Z-order sorununu çözer mi | Sorun |
+|---|---|---|
+| Mevcut WPF üst pencere (WS_EX_NOACTIVATE, TOOLWINDOW, TOPMOST) | Hayır, geri yükseltme | Çalışıyor; yeni foreground kancası ile ~50 ms |
+| Native Win32 katmanlı pencere | **Hayır**, aynı katman | Çizimi baştan yazmak gerekir (renk, ikon, animasyon, DPI), regresyon riski yüksek. Uygulama zaten WPF yüklediği için RAM kazancı küçük ve ölçülmedi |
+| Görev çubuğuna `SetParent` veya sahip (owner) yapma | Evet, kağıt üzerinde | Yasaklı ve kırılgan: Win11 görev çubuğu XAML, Explorer güncellemesinde bozulur |
+| Explorer'a DLL enjekte etme, DeskBand | Evet | Win11'de destek yok, enjeksiyon yasaklı |
+| UIAccess (imzalı, güvenli konumda) | Kısmen | Kod imzası ve Program Files gerekir, Portable/kullanıcı bazlı kurulumla uyumsuz, Task View'ın üstüne yine çıkamaz |
+| Sürekli Topmost / sık zamanlayıcı | Hayır | Reddedildi |
+
+## Kaçınılabilir olabilecek tek neden (doğrulanmadı)
+Panel **etkin pencereyken** gizlenirse (`click outside` veya `auto-close`, çünkü göstergeye tıklama panelin etkinliğini almaz) Windows etkinliği z-order'daki sonraki pencereye, yani topmost görev çubuğuna verebilir. Bu durumda görev çubuğu etkinleşir ve gösterge yanıp söner. Yeni log satırı `Taskbar panel hiding: reason=…, panelIsActive=…` ile ardından gelen `Taskbar foreground changed: class=Shell_TrayWnd` bunu doğrulayacak ya da çürütecek.
+Doğrulanırsa seçenekler: (a) panele `WS_EX_NOACTIVATE` verip etkinleşmeden göstermek (klavye ve odak davranışı değişir, ana panel tasarım/davranış riski), (b) odağı başka pencereye vermek (yasak). İkisi de **onayınızı** bekler.
+
+## RAM
+Ölçülmedi. Statik okumada ikon (`DestroyIcon` doğru) ve fırça (dondurulmuş) sızıntısı görülmedi. Deneysel GC/PGO ayarları geri alındı. `Memory:` satırları artık göstergenin açık/kapalı ve panelin canlı/serbest olduğu anları işaretliyor.

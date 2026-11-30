@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 
 namespace BatteryTray.Core;
 
@@ -9,7 +9,7 @@ namespace BatteryTray.Core;
 /// </summary>
 internal static class MemoryProbe
 {
-    public static string Describe()
+    public static string Describe(string? context = null)
     {
         using var process = Process.GetCurrentProcess();
         var gc = GC.GetGCMemoryInfo();
@@ -25,7 +25,7 @@ internal static class MemoryProbe
         return $"Memory: workingSet={Mb(process.WorkingSet64)} MB, private={Mb(process.PrivateMemorySize64)} MB, " +
             $"managedHeap={Mb(GC.GetTotalMemory(false))} MB, gcCommitted={Mb(gc.TotalCommittedBytes)} MB, " +
             $"gc0/1/2={GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}, " +
-            $"handles={process.HandleCount}, threads={process.Threads.Count}, sameNameProcesses={others}.";
+            $"handles={process.HandleCount}, threads={process.Threads.Count}, sameNameProcesses={others}{(string.IsNullOrEmpty(context) ? "" : ", ctx=" + context)}.";
     }
 
     private static long Mb(long bytes) => bytes / (1024 * 1024);

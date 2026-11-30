@@ -518,6 +518,10 @@ internal static partial class SelfTest
         Check("memory probe reports working set, private bytes and managed heap separately",
             MemoryProbe.Describe() is { } tbMemory && tbMemory.StartsWith("Memory: workingSet=") && tbMemory.Contains(", private=")
             && tbMemory.Contains(", managedHeap=") && tbMemory.Contains("handles="));
+        Check("taskbar log export keeps 'Taskbar ' and 'Memory:' lines and nothing else",
+            Log.IsTaskbarLine("2026-11-30 13:49:55  Taskbar side none → Right: x") && Log.IsTaskbarLine("2026-11-30 13:49:55  Memory: workingSet=1 MB")
+            && !Log.IsTaskbarLine("2026-11-30 13:49:55  Memory used") && !Log.IsTaskbarLine("2026-11-30 13:49:55  Battery: x") && !Log.IsTaskbarLine("short")
+            && MemoryProbe.Describe("strip created; strip=on").Contains(", ctx=strip created; strip=on."));
         Check("missing taskbar setting is disabled across settings deserialization",
             !System.Text.Json.JsonSerializer.Deserialize<Settings>("{}")!.TaskbarIndicator.Enabled &&
             !System.Text.Json.JsonSerializer.Deserialize<Settings>("""{"taskbarIndicator":{}}""")!.TaskbarIndicator.Enabled);

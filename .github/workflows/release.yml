@@ -1,7 +1,8 @@
-name: Release (draft)
+name: Release
 
-# Tag vX.Y.Z -> validated build -> DRAFT GitHub Release with the packages.
-# Nothing is published automatically: review the draft and publish it yourself.
+# Push a tag vX.Y.Z  ->  validate -> self-test -> package Setup + Portable -> DRAFT GitHub Release with every file attached.
+# The release is created only after build, tests and packaging all succeeded, and only as a draft:
+# you review it on the Releases page and press "Publish release" yourself.
 
 on:
   push:
@@ -10,22 +11,29 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
       contents: write   # create the draft release; only this job has it
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.0.x'
 
-      - name: Validate tag, version and CHANGELOG
+      - name: Validate tag, version and CHANGELOG; prepare title and notes
         id: ver
         shell: pwsh
         run: |
@@ -33,12 +41,32 @@ jobs:
           if ($tag -notmatch '^v(\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$') { throw "Tag '$tag' is not vMAJOR.MINOR.PATCH[-suffix]." }
           $v = $Matches[1]
           $props = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
-          if ($props -ne $v) { throw "Tag version $v does not match Directory.Build.props ($props). Fix the version, then re-tag." }
+          if ($props -ne $v) {
+            throw "Tag $tag does not match Directory.Build.props (Version $props). Edit <Version> to $v, add '## [$v]' to CHANGELOG.md, commit and push, then create a NEW tag on that commit. Re-running this workflow reuses the old commit and fails again."
+          }
           $changelog = Get-Content CHANGELOG.md -Raw
           $pattern = "(?ms)^## \[$([regex]::Escape($v))\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)"
           if (-not ($changelog -match $pattern)) { throw "CHANGELOG.md has no '## [$v]' section." }
-          $Matches[1].Trim() | Set-Content notes.md -Encoding UTF8
+          $body = $Matches[1].Trim()
+          # Beta = 0.x or any -suffix. Beta releases are titled "[Beta] Ohm vX.Y.Z" and marked Pre-release.
+          $beta = ($v -match '^0\.') -or ($v -match '-')
+          $title = if ($beta) { "[Beta] Ohm v$v" } else { "Ohm v$v" }
+          $q = '`'
+          $footer = @(
+            '',
+            '---',
+            '',
+            '**Downloads**',
+            "- **Setup:** ${q}Ohm-Setup-v$v-win-x64.exe${q} installs for the current user (no administrator rights).",
+            "- **Portable:** ${q}Ohm-Portable-v$v-win-x64.zip${q} (or the single ${q}.exe${q}); no installation, settings in a ${q}Data${q} folder next to ${q}Ohm.exe${q}.",
+            "- Check downloads with ${q}SHA256SUMS.txt${q} (integrity only, not a code signature).",
+            "- The ${q}.nupkg${q} and ${q}releases${q}/${q}RELEASES${q} files are for Ohm's built-in updater; you do not need them.",
+            '- The app is not code-signed, so Windows SmartScreen may warn: *More info* then *Run anyway*.'
+          ) -join "`n"
+          ($body + "`n" + $footer) | Set-Content notes.md -Encoding UTF8
           "version=$v" >> $env:GITHUB_OUTPUT
+          "beta=$($beta.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          "title=$title" >> $env:GITHUB_OUTPUT
 
       - name: Self-test (required)
         run: dotnet run --project tools/diag -c Release -- --selftest
@@ -47,18 +75,57 @@ jobs:
         shell: pwsh
         run: ./tools/package.ps1 -Version '${{ steps.ver.outputs.version }}' -Repository 'github.com/${{ github.repository }}' -OutDir out/packages -SkipTests
 
-      - uses: actions/upload-artifact@v4
+      - name: Verify the release files are complete
+        shell: pwsh
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          $dir = 'out/packages'
+          $required = @("Ohm-Setup-v$v-win-x64.exe", "Ohm-Portable-v$v-win-x64.exe", "Ohm-Portable-v$v-win-x64.zip", 'SHA256SUMS.txt')
+          foreach ($name in $required) {
+            $file = Join-Path $dir $name
+            if (-not (Test-Path $file) -or (Get-Item $file).Length -eq 0) { throw "Missing or empty release file: $name" }
+          }
+          $found = (Get-ChildItem $dir -File).Name -join ', '
+          if (-not (Get-ChildItem $dir -Filter '*.nupkg')) { throw "No .nupkg for the updater. Files: $found" }
+          if (-not (Get-ChildItem $dir -File | Where-Object { $_.Name -like 'releases*.json' -or $_.Name -like 'RELEASES*' })) { throw "No Velopack releases feed file. Files: $found" }
+          Write-Host "Release files: $found"
+
+      - uses: actions/upload-artifact@v6
         with:
           name: Ohm-${{ steps.ver.outputs.version }}-win-x64
           path: out/packages/*
           if-no-files-found: error
+          retention-days: 30
 
-      - name: Create DRAFT release
+      - name: Create the DRAFT release with all files
+        id: publish
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $tag = $env:GITHUB_REF_NAME
+          $title = '${{ steps.ver.outputs.title }}'
+          $beta = '${{ steps.ver.outputs.beta }}' -eq 'true'
           $files = (Get-ChildItem out/packages -File).FullName
-          $flags = @('--draft', '--verify-tag')
-          if ('${{ steps.ver.outputs.version }}' -match '-') { $flags += '--prerelease' }
-          gh release create $env:GITHUB_REF_NAME @files --title "Ohm ${{ steps.ver.outputs.version }}" --notes-file notes.md @flags
+          $json = gh release view $tag --json isDraft 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            if (-not ($json | ConvertFrom-Json).isDraft) {
+              throw "A published release for $tag already exists. Delete that release on the Releases page (the tag stays) and re-run this workflow, or use a new version number."
+            }
+            gh release upload $tag @files --clobber
+            if ($LASTEXITCODE) { throw "gh release upload failed ($LASTEXITCODE)." }
+            gh release edit $tag --title $title --notes-file notes.md "--prerelease=$($beta.ToString().ToLower())"
+            if ($LASTEXITCODE) { throw "gh release edit failed ($LASTEXITCODE)." }
+          } else {
+            $flags = @('--draft', '--verify-tag')
+            if ($beta) { $flags += '--prerelease' }
+            "created=true" >> $env:GITHUB_OUTPUT
+            gh release create $tag @files --title $title --notes-file notes.md @flags
+            if ($LASTEXITCODE) { throw "gh release create failed ($LASTEXITCODE)." }
+          }
+
+      # An upload that stopped halfway must not leave an incomplete draft behind. The tag itself is kept.
+      - name: Remove the incomplete draft if publishing failed
+        if: failure() && steps.publish.outputs.created == 'true'
+        shell: pwsh
+        run: |
+          gh release delete $env:GITHUB_REF_NAME --yes
+          exit 0   # nothing to delete is fine; the real failure is already reported above

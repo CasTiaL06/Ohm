@@ -350,6 +350,7 @@ public sealed class TrayController : IDisposable
         };
         if (_last is not null) panel.ShowResult(_last);
         panel.SetBusy(_panelBusy);
+        LogMemory("panel created");
         return panel;
     }
 
@@ -360,6 +361,7 @@ public sealed class TrayController : IDisposable
         _othersExpanded = panel.OthersExpanded;
         _panel = null;
         panel.Close();
+        LogMemory("panel released");
     }
 
     /// <summary>Vidro e' janela por pixel; Sistema/Solido, janela com moldura: trocar recria.</summary>
@@ -852,6 +854,13 @@ public sealed class TrayController : IDisposable
 
     private DispatcherTimer? _memoryTimer;
 
+    /// <summary>One read-only memory line with what is alive right now, so strip on/off and panel alive/released can be compared. Diagnostics only.</summary>
+    private void LogMemory(string why)
+    {
+        if (!_settings.TaskbarIndicator.PlacementDiagnostics) return;
+        Log.Write(MemoryProbe.Describe($"{why}; strip={(_indicator is null ? "off" : "on")}, panel={(_panel is null ? "released" : "alive")}, edgeWidget={(_widget is null ? "no" : "yes")}"));
+    }
+
     /// <summary>Memory numbers in the log every 5 minutes, only while placement diagnostics is on. Read-only.</summary>
     private void SyncMemoryProbe(bool on)
     {
@@ -863,9 +872,9 @@ public sealed class TrayController : IDisposable
         }
         if (_memoryTimer is not null) return;
         _memoryTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(5) };
-        _memoryTimer.Tick += (_, _) => { if (!_disposed) Log.Write(MemoryProbe.Describe()); };
+        _memoryTimer.Tick += (_, _) => { if (!_disposed) LogMemory("periodic"); };
         _memoryTimer.Start();
-        Log.Write(MemoryProbe.Describe());
+        LogMemory("diagnostics on");
     }
 
     private void UpdateTaskbarIndicator()
@@ -879,7 +888,8 @@ public sealed class TrayController : IDisposable
         }
 
         var rows = TaskbarIndicator.Select(_last?.Devices ?? [], options, _settings.LowBatteryThreshold, DateTime.UtcNow, _settings);
-        if (_indicator is null)
+        bool created = _indicator is null;
+        if (created)
         {
             var indicator = new TaskbarIndicatorWindow(() => Panel.ShowNearTray());
             _indicator = indicator;
@@ -891,6 +901,7 @@ public sealed class TrayController : IDisposable
             };
         }
         _indicator.Update(rows, options);
+        if (created) LogMemory("strip created");
     }
 
     private void CloseTaskbarIndicator()
@@ -898,6 +909,7 @@ public sealed class TrayController : IDisposable
         var indicator = _indicator;
         _indicator = null;
         indicator?.Close();
+        if (indicator is not null) LogMemory("strip closed");
     }
 
     private void UpdateTrayVisual()

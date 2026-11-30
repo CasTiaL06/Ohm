@@ -284,8 +284,22 @@ internal static class Native
         return name.ToString();
     }
 
+    // ForegroundStaging: seen right before XamlExplorerHostIslandWindow (Task View) in a real Windows 11 log.
     internal static bool IsTaskbarShellTransition(string name) => name is "MultitaskingViewFrame" or "TaskSwitcherWnd" or
-        "TaskListThumbnailWnd" or "XamlExplorerHostIslandWindow";
+        "TaskListThumbnailWnd" or "XamlExplorerHostIslandWindow" or "ForegroundStaging";
+
+    /// <summary>True when <paramref name="candidate"/> is above <paramref name="hwnd"/> in the z-order (GW_HWNDPREV walk; bands included).</summary>
+    internal static bool IsAbove(IntPtr candidate, IntPtr hwnd)
+    {
+        IntPtr next = hwnd;
+        for (int i = 0; candidate != IntPtr.Zero && hwnd != IntPtr.Zero && i < 512; i++)
+        {
+            next = GetWindow(next, 3); // GW_HWNDPREV
+            if (next == IntPtr.Zero) return false;
+            if (next == candidate) return true;
+        }
+        return false;
+    }
 
     internal static bool TaskbarPreviewOverlaps(IntPtr hwnd, PixelRect bounds)
     {

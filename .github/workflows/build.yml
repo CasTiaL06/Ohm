@@ -1,7 +1,7 @@
 name: Build
 
 # Push to main/master, pull requests and manual runs: tests + Setup/Portable packages as workflow artifacts.
-# Never creates a GitHub Release. Releases come from release.yml (tag vX.Y.Z, draft only).
+# Never creates a GitHub Release (see release.yml: only a vX.Y.Z tag does, and only as a draft).
 
 on:
   push:
@@ -21,11 +21,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.0.x'
 
@@ -46,19 +46,42 @@ jobs:
       - name: Build app (Release)
         run: dotnet build src/BatteryTray -c Release --nologo
 
-      # Needs an interactive desktop and a real taskbar; GitHub runners may not provide a reliable one.
-      # Informational only. It never replaces the manual Windows checklist (docs/WINDOWS-TEST-CHECKLIST-TR.md).
-      - name: UI smoke test (informational, does not block)
-        continue-on-error: true
-        run: dotnet run --project review-tests/OhmPanelSmoke -c Release
-
       - name: Package Setup + Portable
         shell: pwsh
         run: ./tools/package.ps1 -Version '${{ steps.ver.outputs.version }}' -OutDir out/packages -SkipTests
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Ohm-${{ steps.ver.outputs.version }}-win-x64
           path: out/packages/*
           if-no-files-found: error
           retention-days: 30
+
+  # Its own job so a failure is visible as a red job with its own log, never hidden behind a green step.
+  # continue-on-error at job level: it does not fail the run and packages/releases never depend on it.
+  # It needs an interactive desktop and a real taskbar, which GitHub runners may not provide.
+  ui-smoke:
+    name: UI smoke test (informational)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build app (the smoke test loads Ohm.dll)
+        run: dotnet build src/BatteryTray -c Release --nologo
+
+      - name: UI smoke test
+        run: dotnet run --project review-tests/OhmPanelSmoke -c Release
+
+      - name: Explain a failure
+        if: failure()
+        shell: pwsh
+        run: |
+          "UI smoke test failed. It needs an interactive desktop and a real taskbar, which GitHub runners may not provide. It does not block packages or releases. Open the 'UI smoke test' step log for the cause." >> $env:GITHUB_STEP_SUMMARY

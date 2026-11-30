@@ -35,6 +35,10 @@ public static class Log
     public static void Error(string context, Exception ex) =>
         Write($"ERRO {context}: {ex}");
 
+    /// <summary>Lines kept by the taskbar log export: "Taskbar ..." and "Memory: ..." after the 21-character timestamp.</summary>
+    internal static bool IsTaskbarLine(string line) => line.Length > 21 &&
+        (line.AsSpan(21).StartsWith("Taskbar ", StringComparison.Ordinal) || line.AsSpan(21).StartsWith("Memory:", StringComparison.Ordinal));
+
     internal static string ExportTaskbar()
     {
         lock (Gate)
@@ -42,7 +46,7 @@ public static class Log
             return string.Join(Environment.NewLine, new[] { AppPaths.LogFile + ".old", AppPaths.LogFile }
                 .Where(File.Exists)
                 .SelectMany(File.ReadLines)
-                .Where(line => line.Length > 21 && (line.AsSpan(21).StartsWith("Taskbar ", StringComparison.Ordinal) || line.AsSpan(21).StartsWith("Memory ", StringComparison.Ordinal)))
+                .Where(IsTaskbarLine)
                 .TakeLast(300));
         }
     }

@@ -19,12 +19,31 @@ Test sırası için `docs/WINDOWS-TEST-CHECKLIST-TR.md` dosyasına bakın.
 ## 7. Derleme hatası olursa
 Actions → başarısız çalıştırma → soldaki kırmızı işe (`build`) tıklayın → kırmızı çarpılı adımı genişletip hata satırlarını kopyalayın. Tüm kayıtlar için sağ üstteki ⚙ simgesi → **Download log archive**. Bu metni veya ZIP'i bana gönderin.
 
-## 8–10. Yeni sürüm: sürüm numarası, etiket, taslak release
-Yalnızca gerçek Windows testleri geçince ve benim onayınızla:
-1. `Directory.Build.props` içindeki `<Version>` değerini değiştirin (örn. `0.1.1`) ve `CHANGELOG.md` içine aynı numarayla `## [0.1.1] - tarih` bölümü ekleyin. Commit edip push edin; **Build** yeşil olmalı.
-2. GitHub Desktop → **History** sekmesi → son commit'e sağ tık → **Create Tag…** → `v0.1.1` (başında `v`, numara `Directory.Build.props` ile birebir aynı) → **Create tag**. Sonra üstte **Push origin** (etiket de gönderilir).
-3. **Release (draft)** iş akışı çalışır; sürüm numarasını, CHANGELOG bölümünü ve testleri doğrular, **taslak** bir Release oluşturur. Hiçbir şey otomatik yayımlanmaz.
-4. Depo sayfası → **Releases** → **Draft** olan sürümü açın → dosyaları ve notları gözden geçirin → ancak hazırsanız **Publish release**.
+## 8–10. Yeni sürüm yayımlama (Release)
+Kullanıcılar Actions'a girmez; Setup ve Portable dosyaları Release sayfasının **Assets** bölümünde olur. Bunu bir **etiket** (tag) başlatır. Sıra önemlidir: önce numarayı güncelleyin, sonra etiketleyin.
+
+**A. Sürüm numarasını güncelleyin (etiketten ÖNCE)**
+1. `Directory.Build.props` dosyasını bir metin düzenleyiciyle açın ve `<Version>0.1.3</Version>` değerini yeni numarayla değiştirin (örn. `0.1.4`).
+2. `CHANGELOG.md` içinde en üste `## [0.1.4] - tarih` başlıklı bir bölüm ekleyin ve altına değişiklikleri yazın. Sürüm notları bu bölümden otomatik alınır.
+3. GitHub Desktop'ta **Commit to main**, sonra **Push origin**. **Build** iş akışının yeşil bittiğini bekleyin.
+
+**B. Etiketi oluşturun**
+4. GitHub Desktop → **History** sekmesi → az önce yaptığınız en üstteki commit'e sağ tık → **Create Tag…**
+5. Etiket adı: `v0.1.4` (başında `v`; numara `Directory.Build.props` ile **birebir aynı** olmalı) → **Create tag**.
+6. Üstteki **Push origin** düğmesine tıklayın (etiket de gönderilir).
+
+**C. Otomatik derlemeyi izleyin**
+7. GitHub'da **Actions** → **Release** iş akışı → `v0.1.4` çalıştırması. Yaklaşık 15–30 dakika sürer. Hepsi yeşil olmalı.
+8. Test veya derleme başarısız olursa **hiçbir Release oluşmaz** (yarım kalırsa taslak silinir). Kırmızı adımın hata metnini bana gönderin.
+
+**D. Taslağı inceleyip yayımlayın**
+9. Depo ana sayfası → sağdaki **Releases** → en üstte **Draft** etiketli `[Beta] Ohm v0.1.4`.
+10. **Assets** bölümünde şu dosyalar olmalı: `Ohm-Setup-v0.1.4-win-x64.exe`, `Ohm-Portable-v0.1.4-win-x64.exe`, `Ohm-Portable-v0.1.4-win-x64.zip`, `SHA256SUMS.txt`, `.nupkg` ve `releases…`/`RELEASES` dosyaları. Sürüm notlarını okuyun.
+11. Hazırsanız sağ üstteki kalem simgesi → sayfanın altında **Set as a pre-release** işaretli olduğunu kontrol edin (Beta için işaretli gelir) → **Publish release**. Yayımlamadan önce paketleri gerçek Windows'ta test edin.
+
+**Hata durumları**
+- **"Tag … does not match Directory.Build.props":** etiketi numarayı güncellemeden oluşturmuşsunuz. Etiketi silmeyin ve iş akışını "Re-run" yapmayın (eski commit'i tekrar çalıştırır). Numarayı bir artırıp A adımlarını yapın ve yeni etiket oluşturun.
+- **"A published release for … already exists":** o etiket için elle yayımlanmış bir Release var. Releases sayfasında o Release'i silin (etiket kalır) ve **Actions → Release → Re-run all jobs** yapın, ya da yeni numara kullanın.
 
 ## Notlar
 - Uygulama içi güncelleme, yalnızca release'in üretildiği depodaki **yayımlanmış kararlı** sürümleri görür. Depo özel (private) kaldığı sürece uygulama güncellemeleri okuyamaz; güncelleme istiyorsanız depoyu siz herkese açık yapmalısınız (Settings → General → Danger Zone). Bunu sizin yerinize yapmam.

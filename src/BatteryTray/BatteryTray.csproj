@@ -33,10 +33,6 @@
          na bandeja; disco se paga uma vez. -->
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <PublishTrimmed>false</PublishTrimmed>
-    <!-- Always-on tray app: no background GC thread, no PGO instrumentation. Effect on RAM NOT measured yet;
-         compare the "Memory:" log lines (diagnostics on) between builds before keeping or dropping these. -->
-    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
-    <TieredPGO>false</TieredPGO>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>none</DebugType>
   </PropertyGroup>
