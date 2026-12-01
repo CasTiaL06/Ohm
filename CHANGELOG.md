@@ -3,6 +3,15 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 The version number lives only in `Directory.Build.props`. A release tag `vX.Y.Z` must match it and have a section here.
 
+## [0.1.5] - unreleased
+
+Tray-icon flicker, faster right/left switching. Both are performance targets, not yet measured on Windows.
+
+### Changed
+- Tray icon / taskbar click: Explorer raises the taskbar over the strip when it is activated, which cannot be prevented. After a foreground change the strip is now checked once per display frame for about 130 ms (instead of the first check at 40 ms), so the strip is put back sooner. The 150/400/1000 ms follow-up checks stay.
+- Right/left switching was slow because layout scans ran only every 2 s and a move needed 2 (leave) or 3 (return) confirming scans: 4 to 6 s or more. A foreground change (app opened, closed, switched) now starts a short burst of scans (about 120 ms, then every 150 ms, 3 more), and while a side change is pending it is confirmed every 200 ms (at most 6 extra scans). No scan runs faster than that, none runs when nothing happens, and the 2 s timer stays as the safety net.
+- Confirmation counts only settled looks: if the free space differs from the previous look (taskbar still animating) the count starts over, so quick looks cannot move the strip by mistake.
+
 ## [0.1.4] - unreleased
 
 Diagnostics and root-cause work after the 0.1.2 Windows test. The taskbar flicker is NOT claimed as fixed; see docs/TASKBAR-ZORDER-TR.md for what Windows allows.

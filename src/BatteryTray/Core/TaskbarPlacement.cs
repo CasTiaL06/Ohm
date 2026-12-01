@@ -92,8 +92,12 @@ internal sealed class TaskbarPlacementState
     private TaskbarSide? _target;
     private int _count;
     private long _since;
+    private string? _signature;
 
     public TaskbarSide? Side { get; private set; }
+
+    /// <summary>A move to another side (or hiding) is waiting for confirmation: callers may confirm sooner than the normal scan period.</summary>
+    public bool Pending => _pending;
 
     /// <summary>True once a first valid side was chosen since the last <see cref="Invalidate"/>.</summary>
     public bool Placed { get; private set; }
@@ -153,7 +157,18 @@ internal sealed class TaskbarPlacementState
             _target = want;
             _count = 0;
             _since = now;
+            _signature = null;
         }
+        // Count only settled looks: if the free space differs from the previous look the taskbar is still
+        // moving (button animation, tray change), so confirmation starts over. This is what lets looks come
+        // quickly (~200 ms apart) without a transient state moving the strip.
+        string signature = room.Describe() + "|" + roomy.Describe();
+        if (_signature is not null && _signature != signature)
+        {
+            _count = 0;
+            _since = now;
+        }
+        _signature = signature;
         int needed = returning ? ReturnObservations : LeaveObservations;
         if (++_count < needed)
             return new Decision(current, false, $"{why}; waiting for confirmation {_count}/{needed} (target {want?.ToString() ?? "hidden"})");
@@ -171,6 +186,7 @@ internal sealed class TaskbarPlacementState
         _pending = false;
         _target = null;
         _count = 0;
+        _signature = null;
     }
 }
 

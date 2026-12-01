@@ -500,6 +500,16 @@ internal static partial class SelfTest
             return verify(subject);
         }
         var tbScan = TaskbarScanResult.Parse(TaskbarScanResult.Success(1700, "tray window", [weather, crowdedRight]).ToJson());
+        var tbCrowdedB = TaskbarPlacement.Measure(taskbar, 1700, [weather, new System.Drawing.Rectangle(1560, 1040, 120, 40)], 160, 18, 4);
+        Check("a layout that is still moving restarts the confirmation; a settled one moves the strip in two looks",
+            TbRun(s => { s.Observe(tbFree, tbRoomy, "auto", 0); s.Observe(tbCrowded, tbCrowded, "auto", 150); },
+                s => s.Pending && s.Observe(tbCrowdedB, tbCrowdedB, "auto", 300).Side == TaskbarSide.Right
+                     && s.Observe(tbCrowdedB, tbCrowdedB, "auto", 450).Side == TaskbarSide.Left && !s.Pending));
+        Check("return to the right takes three settled looks about 200 ms apart (about 0.6 s with the quick scans)",
+            TbRun(s => { s.Observe(tbCrowded, tbCrowded, "auto", 0); },
+                s => s.Observe(tbFree, tbRoomy, "auto", 200).Side == TaskbarSide.Left && s.Pending
+                     && s.Observe(tbFree, tbRoomy, "auto", 400).Side == TaskbarSide.Left
+                     && s.Observe(tbFree, tbRoomy, "auto", 600).Side == TaskbarSide.Right));
         Check("a UI Automation scan survives the helper-process JSON round trip and failures are never valid layouts",
             tbScan is { IsValid: true, Anchor: 1700, Source: "tray window" } &&
             tbScan.Rectangles().SequenceEqual([weather, crowdedRight]) &&

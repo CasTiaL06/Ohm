@@ -3,7 +3,7 @@
   <!-- Single source of the product version. tools/package.ps1 and both GitHub workflows read it.
        CI builds override it on the command line (-p:Version=...). Change it here, add a CHANGELOG.md entry, tag vX.Y.Z. -->
   <PropertyGroup>
-    <Version>0.1.4</Version>
+    <Version>0.1.5</Version>
   </PropertyGroup>
 
 </Project>

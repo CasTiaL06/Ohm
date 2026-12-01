@@ -10,8 +10,8 @@ internal sealed class TaskbarRaisePolicy
     public const long MinGapMs = 120, WindowMs = 10_000, CooldownMs = 4_000;
     public const int MaxPerWindow = 10;
 
-    /// <summary>After a foreground change the strip is checked at these offsets (ms), then left alone until the next change.</summary>
-    public static readonly int[] SettleOffsetsMs = [40, 150, 400, 1000];
+    /// <summary>After a foreground change: 8 frame-rate checks right away (see the window), then these later checks (ms), then nothing until the next change.</summary>
+    public static readonly int[] SettleOffsetsMs = [150, 400, 1000];
 
     private readonly Queue<long> _recent = new();
     private long _last = long.MinValue / 2, _blockedUntil = long.MinValue / 2;

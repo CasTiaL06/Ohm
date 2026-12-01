@@ -36,6 +36,12 @@ internal sealed class TaskbarIndicatorWindow : Window
     private readonly TaskbarRaisePolicy _raise = new();
     private int _settleStep;
     private bool _inTransition;
+    // Event-driven scans: a foreground change (app opened/closed/switched) starts a short burst of scans, and a
+    // pending side change is confirmed every ~200 ms. No scan runs faster than that and none runs when nothing happens.
+    private const int FirstScanDelayMs = 120, BurstGapMs = 150, ConfirmGapMs = 200, BurstScans = 3, MaxConfirmScans = 6, ProbeFrames = 8;
+    private readonly DispatcherTimer _scanSoon = new(DispatcherPriority.Normal);
+    private int _burstScans, _confirmScans, _framesLeft;
+    private bool _framesHooked;
     private string _lastForegroundClass = "";
 
     private int? _lastCloak;
@@ -70,11 +76,18 @@ internal sealed class TaskbarIndicatorWindow : Window
         };
         _timer.Tick += (_, _) => Scan();
         _settle.Tick += (_, _) => SettleProbe();
+        _scanSoon.Tick += (_, _) =>
+        {
+            _scanSoon.Stop();
+            if (!_closed && !_scanning && Environment.TickCount64 >= _nextScan) Scan();
+        };
         Closed += (_, _) =>
         {
             _closed = true;
             _timer.Stop();
             _settle.Stop();
+            _scanSoon.Stop();
+            StopFrameProbe();
             Native.Unhook(_foregroundHook);
             _foregroundHook = IntPtr.Zero;
             _lifetime.Cancel();
@@ -193,8 +206,10 @@ internal sealed class TaskbarIndicatorWindow : Window
             _lastLayoutUtc = DateTime.UtcNow;
             _failures = 0;
             Place(verified: true);
+            ScheduleFollowUp();
             return;
         }
+        _burstScans = 0;
 
         // A failed scan proves nothing: it neither confirms nor cancels a pending move.
         // It only slows the next attempt down so a stuck Explorer is not hammered.
@@ -428,13 +443,57 @@ internal sealed class TaskbarIndicatorWindow : Window
                 string name = role.Length > 0 ? $"{current.Class} (Ohm {role})" : current.Class;
                 if (name != _lastForegroundClass) { _lastForegroundClass = name; Log.Write($"Taskbar foreground changed: class={name}."); }
             }
-            Place();   // first look right away (no timer); the short follow-up checks below catch a later raise by Explorer
+            Place();            // first look right away
+            StartFrameProbe();  // then one look per frame for ~130 ms: Explorer raises the taskbar a few ms after this event
             _settleStep = 0;
             _settle.Stop();
             _settle.Interval = TimeSpan.FromMilliseconds(TaskbarRaisePolicy.SettleOffsetsMs[0]);
             _settle.Start();
+            // The taskbar buttons usually changed too: look at the layout soon, a few times, instead of waiting for the 2 s timer.
+            _burstScans = BurstScans;
+            _confirmScans = 0;
+            _scanSoon.Stop();
+            _scanSoon.Interval = TimeSpan.FromMilliseconds(FirstScanDelayMs);
+            _scanSoon.Start();
         }
         catch (Exception ex) { LogHealth("foreground hook", $"{ex.GetType().Name}: {ex.Message}", critical: true); }
+    }
+
+    /// <summary>After a verified scan: keep looking every ~150-200 ms while a foreground burst or a pending side change is open (bounded).</summary>
+    private void ScheduleFollowUp()
+    {
+        int gap;
+        if (_burstScans > 0) { _burstScans--; gap = BurstGapMs; }
+        else if (_state.Pending && _confirmScans < MaxConfirmScans) { _confirmScans++; gap = ConfirmGapMs; }
+        else
+        {
+            if (!_state.Pending) _confirmScans = 0;
+            return;
+        }
+        _scanSoon.Stop();
+        _scanSoon.Interval = TimeSpan.FromMilliseconds(gap);
+        _scanSoon.Start();
+    }
+
+    private void StartFrameProbe()
+    {
+        _framesLeft = ProbeFrames;
+        if (_framesHooked) return;
+        System.Windows.Media.CompositionTarget.Rendering += OnFrame;
+        _framesHooked = true;
+    }
+
+    private void StopFrameProbe()
+    {
+        if (!_framesHooked) return;
+        System.Windows.Media.CompositionTarget.Rendering -= OnFrame;
+        _framesHooked = false;
+    }
+
+    private void OnFrame(object? sender, EventArgs e)
+    {
+        if (_closed || --_framesLeft < 0) { StopFrameProbe(); return; }
+        Place();   // z-order only when a look proves the taskbar is above the strip; otherwise nothing
     }
 
     private void SettleProbe()

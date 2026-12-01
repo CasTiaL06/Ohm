@@ -28,3 +28,8 @@ Doğrulanırsa seçenekler: (a) panele `WS_EX_NOACTIVATE` verip etkinleşmeden g
 
 ## RAM
 Ölçülmedi. Statik okumada ikon (`DestroyIcon` doğru) ve fırça (dondurulmuş) sızıntısı görülmedi. Deneysel GC/PGO ayarları geri alındı. `Memory:` satırları artık göstergenin açık/kapalı ve panelin canlı/serbest olduğu anları işaretliyor.
+
+## v0.1.4 gerçek Windows testi sonrası
+- Göstergeye tıklayınca yanıp sönme bitti. Foreground olayında hemen yapılan ilk kontrol ve kısa takip kontrolleri işe yaradı.
+- Tray ikonuna tıklayınca yanıp sönme sürüyor: tray ikonu görev çubuğunun kendisi, tıklayınca Explorer görev çubuğunu etkinleştirir ve üste alır. Göstergeye tıklamada böyle bir etkinleşme yok; bu yüzden aynı mekanizma tray ikonuna **uygulanamaz**. Yapılabilen tek şey tepkiyi kısaltmak: v0.1.5'te foreground olayından sonra ~130 ms boyunca kare başına bir kontrol.
+- Alt+Tab/Win+Tab: strip hiçbir geçiş sırasında gizlenmiyor (`Hide` yok), yalnızca dokunulmuyor. Geçiş bitince foreground olayı kareli kontrolleri ve tarama patlamasını başlatır.
