@@ -33,3 +33,7 @@ Doğrulanırsa seçenekler: (a) panele `WS_EX_NOACTIVATE` verip etkinleşmeden g
 - Göstergeye tıklayınca yanıp sönme bitti. Foreground olayında hemen yapılan ilk kontrol ve kısa takip kontrolleri işe yaradı.
 - Tray ikonuna tıklayınca yanıp sönme sürüyor: tray ikonu görev çubuğunun kendisi, tıklayınca Explorer görev çubuğunu etkinleştirir ve üste alır. Göstergeye tıklamada böyle bir etkinleşme yok; bu yüzden aynı mekanizma tray ikonuna **uygulanamaz**. Yapılabilen tek şey tepkiyi kısaltmak: v0.1.5'te foreground olayından sonra ~130 ms boyunca kare başına bir kontrol.
 - Alt+Tab/Win+Tab: strip hiçbir geçiş sırasında gizlenmiyor (`Hide` yok), yalnızca dokunulmuyor. Geçiş bitince foreground olayı kareli kontrolleri ve tarama patlamasını başlatır.
+
+## v0.1.5 gerçek Windows testi (log)
+- Tray tıklamalarında göstergenin geri yükseltilmesi `msSinceForegroundChange` ile: 27 kez 0 ms, 12 kez 15-32 ms. Yani çoğu durumda görev çubuğu zaten üstteydi ve ön plan olayının içinde geri alındı. Kalan birkaç yükseltme (172 ms - 5,7 sn) ön plan olayı olmadan, Explorer'ın kendi kararıyla oluştu; bunları olay olmadan yakalamanın ucuz bir yolu yok.
+- Çözünürlük geçişleri (1920x1080 ↔ 1280x960): gecikmenin nedeni kodda. Geçiş sırasında ilk tarama yarı kurulmuş bir yerleşim döndürüyordu ("no room", anchor 885 sonra 857; dönüşte anchor 1497 sonra 1525), sonraki taramalar başarısız olunca 4-8 sn geri çekilme başlıyordu.

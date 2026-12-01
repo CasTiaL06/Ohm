@@ -301,6 +301,28 @@ public partial class PanelWindow : Window
         Resources["Panel.CardPadding"] = new Thickness(12, _settings.CompactPanel ? 7 : 12, 12, _settings.CompactPanel ? 7 : 12);
     }
 
+    private Border? _scrim;
+
+    /// <summary>Dims the panel behind a modal dialog. The dialog is shown with ShowDialog, so the panel is already disabled; the scrim only makes that visible.</summary>
+    internal void DimBehindDialog(bool on)
+    {
+        if (on)
+        {
+            if (_scrim is null)
+            {
+                _scrim = new Border { Background = new SolidColorBrush(Color.FromArgb(0x70, 0, 0, 0)), Opacity = 0, CornerRadius = Root.CornerRadius };
+                System.Windows.Controls.Panel.SetZIndex(_scrim, 1000);
+                Body.Children.Add(_scrim);
+            }
+            Motion.Run(_scrim, OpacityProperty, null, 1, 150, Motion.Out);
+            return;
+        }
+        var scrim = _scrim;
+        if (scrim is null) return;
+        _scrim = null;
+        Motion.Run(scrim, OpacityProperty, null, 0, 130, Motion.In, () => Body.Children.Remove(scrim));
+    }
+
     private void OpenTaskbarOptions()
     {
         _taskbarOptionsOpen = true;

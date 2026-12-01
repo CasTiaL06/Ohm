@@ -85,6 +85,7 @@ internal sealed class TaskbarPlacementState
     public const int LeaveObservations = 2;   // current side is full
     public const int ReturnObservations = 3;  // back to the preferred right side, with spare room
     public const long PendingWindowMs = 30_000;
+    public const string WaitingSettled = "waiting for a settled layout";
 
     public readonly record struct Decision(TaskbarSide? Side, bool Changed, string Reason);
 
@@ -92,7 +93,8 @@ internal sealed class TaskbarPlacementState
     private TaskbarSide? _target;
     private int _count;
     private long _since;
-    private string? _signature;
+    private string? _signature, _firstSignature;
+    private bool _needSettled;
 
     public TaskbarSide? Side { get; private set; }
 
@@ -102,11 +104,17 @@ internal sealed class TaskbarPlacementState
     /// <summary>True once a first valid side was chosen since the last <see cref="Invalidate"/>.</summary>
     public bool Placed { get; private set; }
 
-    /// <summary>Forget everything: next verified layout is a fresh first placement (size, preference or taskbar geometry changed).</summary>
-    public void Invalidate()
+    /// <summary>
+    /// Forget everything: next verified layout is a fresh first placement (size, preference or taskbar geometry changed).
+    /// <paramref name="requireSettled"/>: after a display change Explorer's layout is still moving (stale or half-built
+    /// results, anchor jumping by tens of pixels), so the first placement waits for two identical looks.
+    /// </summary>
+    public void Invalidate(bool requireSettled = false)
     {
         Side = null;
         Placed = false;
+        _needSettled = requireSettled;
+        _firstSignature = null;
         ClearPending();
     }
 
@@ -116,10 +124,20 @@ internal sealed class TaskbarPlacementState
     {
         if (!Placed)
         {
+            if (_needSettled)
+            {
+                string look = room.Describe() + "|" + roomy.Describe();
+                if (_firstSignature != look)
+                {
+                    _firstSignature = look;
+                    return new Decision(null, false, WaitingSettled);
+                }
+            }
             var first = TaskbarPlacement.Prefer(room, preference);
             if (first is null) return new Decision(null, false, "no room on either side");
             Side = first;
             Placed = true;
+            _needSettled = false;
             ClearPending();
             return new Decision(first, true, "first valid layout");
         }

@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -31,12 +31,24 @@ internal static class SettingsDialog
         surface.SetResourceReference(Border.BackgroundProperty, "Settings.DialogSurface");
         surface.SetResourceReference(Border.BorderBrushProperty, "Divider");
         dialog.Content = surface;
-        if (Theme.Blur)
+        // Opaque surface (nothing behind may show through), dimmed panel behind, short fade/scale-in.
+        surface.RenderTransformOrigin = new Point(0.5, 0.5);
+        var scale = new ScaleTransform(1, 1);
+        surface.RenderTransform = scale;
+        if (Motion.Enabled)
         {
-            BlurUnderlay? underlay = null;
-            dialog.SourceInitialized += (_, _) => underlay = BlurUnderlay.Attach(dialog);
-            dialog.Closed += (_, _) => underlay?.Dispose();
+            surface.Opacity = 0;
+            scale.ScaleX = scale.ScaleY = 0.97;
         }
+        dialog.Loaded += (_, _) =>
+        {
+            owner.DimBehindDialog(true);
+            if (!Motion.Enabled) return;
+            Motion.Run(surface, UIElement.OpacityProperty, 0, 1, 150, Motion.Out);
+            Motion.Run(scale, ScaleTransform.ScaleXProperty, 0.97, 1, 170, Motion.Out);
+            Motion.Run(scale, ScaleTransform.ScaleYProperty, 0.97, 1, 170, Motion.Out);
+        };
+        dialog.Closed += (_, _) => owner.DimBehindDialog(false);
 
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
         DockPanel.SetDock(header, Dock.Top);

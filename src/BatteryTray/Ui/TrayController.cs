@@ -350,6 +350,7 @@ public sealed class TrayController : IDisposable
         };
         if (_last is not null) panel.ShowResult(_last);
         panel.SetBusy(_panelBusy);
+        panel.IsVisibleChanged += (_, _) => _indicator?.ProbeZOrder();
         LogMemory("panel created");
         return panel;
     }

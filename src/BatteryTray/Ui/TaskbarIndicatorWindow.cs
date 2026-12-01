@@ -48,7 +48,9 @@ internal sealed class TaskbarIndicatorWindow : Window
     private bool _scanning, _closed;
     private readonly TaskbarPlacementState _state = new();
     private bool _nativeVisibilityLost, _shellUnavailable;
-    private int _width, _height, _failures, _failedTotal, _scans;
+    private int _width, _height, _failures, _failedTotal, _scans, _recoverScans;
+    private long _recoverUntil;       // after a display change: no back-off, quick looks, until the first settled placement
+    private bool _requireSettled;
     private string? _preference;
     private string _lastDecisionKey = "", _freshReason = "first valid layout";
 
@@ -67,6 +69,7 @@ internal sealed class TaskbarIndicatorWindow : Window
         {
             Native.MakeToolWindow(this, noActivate: true);
             _hwnd = new WindowInteropHelper(this).Handle;
+            HwndSource.FromHwnd(_hwnd)?.AddHook(WindowMessages);
             int result = Native.ExcludeTaskbarWindowFromPeek(_hwnd);
             if (result != 0) LogHealth("peek attribute", $"HRESULT=0x{result:X8}; hwnd={_hwnd}.", critical: true);
         };
@@ -212,9 +215,17 @@ internal sealed class TaskbarIndicatorWindow : Window
         _burstScans = 0;
 
         // A failed scan proves nothing: it neither confirms nor cancels a pending move.
-        // It only slows the next attempt down so a stuck Explorer is not hammered.
-        _failures++;
         _failedTotal++;
+        if (!_state.Placed && Environment.TickCount64 < _recoverUntil)
+        {
+            // Explorer is rebuilding the taskbar after a display change: failures are expected, so no back-off.
+            _nextScan = 0;
+            RequestScanSoon(250);
+            LogHealth("layout scan failed", $"{failure}; display change recovery, retrying in 250 ms,", critical: true);
+            return;
+        }
+        // Otherwise only slow the next attempt down so a stuck Explorer is not hammered.
+        _failures++;
         _nextScan = Environment.TickCount64 + Math.Min(60_000, 4_000 << Math.Min(_failures - 1, 4));
         LogHealth("layout scan failed", $"{failure}; attempt {_failures}, next try in {(_nextScan - Environment.TickCount64) / 1000} s,", critical: true);
     }
@@ -250,7 +261,11 @@ internal sealed class TaskbarIndicatorWindow : Window
             _shellUnavailable = true;
             return;
         }
-        if (_shellUnavailable) Log.Write("Taskbar shell available again.");
+        if (_shellUnavailable)
+        {
+            Log.Write("Taskbar shell available again.");
+            RequestScanSoon(100);
+        }
         _shellUnavailable = false;
         if (current.Item1 != IntPtr.Zero && _options?.HideInFullscreen == true && Native.ForegroundIsFullscreen(this))
         {
@@ -269,8 +284,13 @@ internal sealed class TaskbarIndicatorWindow : Window
                 Log.Write($"Taskbar geometry changed: {stale.Bar} → {current.Item2}; waiting for a verified layout.");
                 _layout = null;
                 _nextScan = 0;
+                _failures = 0;
+                _recoverUntil = Environment.TickCount64 + 8000;
+                _recoverScans = 0;
+                _requireSettled = true;
+                RequestScanSoon(100);   // do not wait for the 2 s timer or an old back-off
             }
-            _state.Invalidate();
+            _state.Invalidate(_requireSettled);
             _freshReason = "taskbar geometry changed";
             if (IsVisible && !InsideBar(current.Item2)) HideWithReason("window left the taskbar and no layout is verified yet");
             return;
@@ -459,15 +479,49 @@ internal sealed class TaskbarIndicatorWindow : Window
         catch (Exception ex) { LogHealth("foreground hook", $"{ex.GetType().Name}: {ex.Message}", critical: true); }
     }
 
+    private void RequestScanSoon(int ms)
+    {
+        if (_closed) return;
+        _scanSoon.Stop();
+        _scanSoon.Interval = TimeSpan.FromMilliseconds(ms);
+        _scanSoon.Start();
+    }
+
+    /// <summary>WM_DISPLAYCHANGE is broadcast to every top-level window: look at the taskbar again right away.</summary>
+    private IntPtr WindowMessages(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == 0x007E && !_closed) // WM_DISPLAYCHANGE
+        {
+            if (DiagOn) Log.Write("Taskbar display change message received; looking at the taskbar again.");
+            _recoverUntil = Environment.TickCount64 + 8000;
+            _recoverScans = 0;
+            _failures = 0;
+            _nextScan = 0;
+            Place();
+            RequestScanSoon(150);
+        }
+        return IntPtr.Zero;
+    }
+
+    /// <summary>The panel was shown or hidden (Windows may have re-raised the taskbar): check the z-order now, nothing else.</summary>
+    internal void ProbeZOrder()
+    {
+        if (_closed) return;
+        Place();
+        StartFrameProbe();
+    }
+
     /// <summary>After a verified scan: keep looking every ~150-200 ms while a foreground burst or a pending side change is open (bounded).</summary>
     private void ScheduleFollowUp()
     {
         int gap;
         if (_burstScans > 0) { _burstScans--; gap = BurstGapMs; }
         else if (_state.Pending && _confirmScans < MaxConfirmScans) { _confirmScans++; gap = ConfirmGapMs; }
+        else if (!_state.Placed && Environment.TickCount64 < _recoverUntil && _recoverScans < 40) { _recoverScans++; gap = BurstGapMs; }
         else
         {
             if (!_state.Pending) _confirmScans = 0;
+            if (_state.Placed) _requireSettled = false;
             return;
         }
         _scanSoon.Stop();
@@ -521,7 +575,7 @@ internal sealed class TaskbarIndicatorWindow : Window
             Log.Write($"Taskbar side {before?.ToString() ?? "none"} → {decision.Side?.ToString() ?? "hidden"}: {why}; {detail}");
             return;
         }
-        if (decision.Side is null && decision.Reason.Length > 0)
+        if (decision.Side is null && decision.Reason.Length > 0 && decision.Reason != TaskbarPlacementState.WaitingSettled)
         {
             LogHealth("no placement", $"{decision.Reason}; {detail}", critical: true);
             return;

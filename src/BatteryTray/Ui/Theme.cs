@@ -1,4 +1,4 @@
-using BatteryTray.Core;
+﻿using BatteryTray.Core;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -22,7 +22,7 @@ public static class Theme
         ["Window.Tint"] = new[] { "#B5151930", "#BDEEF0FF", "#F0202020", "#F2F3F3F3", "#FF191C31", "#FFF0F1FA" },
         ["Window.Stroke"] = new[] { "#00000000", "#00000000", "#19FFFFFF", "#0F000000", "#FF2E2E2E", "#FFE0E0E0" },
         ["Settings.PopupSurface"] = new[] { "#FF23232C", "#FFF5F4FA", "#FF23232C", "#FFF5F4FA", "#FF242424", "#FFF5F5F5" },
-        ["Settings.DialogSurface"] = new[] { "#E0161519", "#E8F5F4FA", "#ED202020", "#EDF3F3F3", "#FF242424", "#FFF5F5F5" },
+        ["Settings.DialogSurface"] = new[] { "#FF161519", "#FFF5F4FA", "#FF202020", "#FFF3F3F3", "#FF242424", "#FFF5F5F5" },
         ["Card.Fill"] = new[] { "#0FFFFFFF", "#73FFFFFF", "#0DFFFFFF", "#B3FFFFFF", "#FF262626", "#FFFFFFFF" },
         ["Card.Stroke"] = new[] { "#00000000", "#00000000", "#1A000000", "#0F000000", "#00000000", "#FFE8E8E8" },
         ["Card.FillHover"] = new[] { "#1CFFFFFF", "#A6FFFFFF", "#15FFFFFF", "#80F9F9F9", "#FF2D2D2D", "#FFFAFAFA" },

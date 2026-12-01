@@ -510,6 +510,15 @@ internal static partial class SelfTest
                 s => s.Observe(tbFree, tbRoomy, "auto", 200).Side == TaskbarSide.Left && s.Pending
                      && s.Observe(tbFree, tbRoomy, "auto", 400).Side == TaskbarSide.Left
                      && s.Observe(tbFree, tbRoomy, "auto", 600).Side == TaskbarSide.Right));
+        Check("after a display change the first placement waits for two identical looks, so a half-built layout is never used",
+            TbRun(s => s.Invalidate(requireSettled: true),
+                s => s.Observe(tbFree, tbRoomy, "auto", 0) is { Side: null, Reason: TaskbarPlacementState.WaitingSettled } && !s.Placed
+                     && s.Observe(tbCrowded, tbCrowded, "auto", 150) is { Side: null, Reason: TaskbarPlacementState.WaitingSettled }
+                     && s.Observe(tbCrowded, tbCrowded, "auto", 300) is { Side: TaskbarSide.Left, Changed: true } && s.Placed));
+        Check("after a display change with no room anywhere, 'no room' is reported only for a settled layout",
+            TbRun(s => s.Invalidate(requireSettled: true),
+                s => s.Observe(tbCovered, tbCovered, "auto", 0).Reason == TaskbarPlacementState.WaitingSettled
+                     && s.Observe(tbCovered, tbCovered, "auto", 150) is { Side: null, Reason: "no room on either side" }));
         Check("a UI Automation scan survives the helper-process JSON round trip and failures are never valid layouts",
             tbScan is { IsValid: true, Anchor: 1700, Source: "tray window" } &&
             tbScan.Rectangles().SequenceEqual([weather, crowdedRight]) &&
