@@ -105,10 +105,18 @@ jobs:
           $title = '${{ steps.ver.outputs.title }}'
           $beta = '${{ steps.ver.outputs.beta }}' -eq 'true'
           $files = (Get-ChildItem out/packages -File).FullName
-          $json = gh release view $tag --json isDraft 2>$null
+          $json = gh release view $tag --json isDraft,assets 2>$null
           if ($LASTEXITCODE -eq 0) {
-            if (-not ($json | ConvertFrom-Json).isDraft) {
-              throw "A published release for $tag already exists. Delete that release on the Releases page (the tag stays) and re-run this workflow, or use a new version number."
+            $info = $json | ConvertFrom-Json
+            if (-not $info.isDraft) {
+              # A release made by hand on the Releases page is published at once and has no files.
+              # Take it over as a draft so you still approve it; never touch a published release that already has files.
+              if (@($info.assets).Count -gt 0) {
+                throw "A published release for $tag already has $(@($info.assets).Count) file(s) attached. Delete that release on the Releases page (the tag stays) and re-run, or use a new version number."
+              }
+              Write-Host "Published release $tag has no files; turning it back into a draft."
+              gh release edit $tag --draft
+              if ($LASTEXITCODE) { throw "gh release edit --draft failed ($LASTEXITCODE)." }
             }
             gh release upload $tag @files --clobber
             if ($LASTEXITCODE) { throw "gh release upload failed ($LASTEXITCODE)." }

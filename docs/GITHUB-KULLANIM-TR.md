@@ -43,7 +43,7 @@ Kullanıcılar Actions'a girmez; Setup ve Portable dosyaları Release sayfasın�
 
 **Hata durumları**
 - **"Tag … does not match Directory.Build.props":** etiketi numarayı güncellemeden oluşturmuşsunuz. Etiketi silmeyin ve iş akışını "Re-run" yapmayın (eski commit'i tekrar çalıştırır). Numarayı bir artırıp A adımlarını yapın ve yeni etiket oluşturun.
-- **"A published release for … already exists":** o etiket için elle yayımlanmış bir Release var. Releases sayfasında o Release'i silin (etiket kalır) ve **Actions → Release → Re-run all jobs** yapın, ya da yeni numara kullanın.
+- **"A published release for … already exists" / "already has files attached":** Releases sayfasında **elle** Release oluşturmayın; "Draft a new release" düğmesi etiketle birlikte yayımlanmış bir Release yaratır. Yalnızca etiketi gönderin, Release'i iş akışı taslak olarak kendisi oluşturur. Dosyasız elle yapılmış Release varsa iş akışı onu taslağa çevirip dosyaları ekler. İçinde dosya olan yayımlanmış bir Release varsa dokunmaz: o Release'i silin (etiket kalır) ve **Re-run all jobs** yapın.
 
 ## Notlar
 - Uygulama içi güncelleme, yalnızca release'in üretildiği depodaki **yayımlanmış kararlı** sürümleri görür. Depo özel (private) kaldığı sürece uygulama güncellemeleri okuyamaz; güncelleme istiyorsanız depoyu siz herkese açık yapmalısınız (Settings → General → Danger Zone). Bunu sizin yerinize yapmam.
