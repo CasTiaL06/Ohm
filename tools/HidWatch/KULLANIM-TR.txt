@@ -1,0 +1,12 @@
+OHM HID DINLEME ARACI
+=====================
+Yalnizca dinler; cihaza hicbir sey gondermez. Kurulum gerektirmez.
+
+1) OhmHidWatch.exe dosyasina cift tiklayin. (Windows SmartScreen uyarirsa: "Daha fazla bilgi" > "Yine de calistir".)
+2) Kulaklik acik ve USB alici takili olsun. Arac kendiliginden dinlemeye baslar (180 sn).
+3) Sarj kablosunu TAKIN ve hemen klavyede 1 tusuna basin.
+4) 10-15 sn bekleyin. Kabloyu CIKARIN ve hemen 2 tusuna basin.
+5) 10-15 sn bekleyin. Bir kez daha takip cikarin (1 ve 2).
+6) Sure bitince "Ohm-HidWatch-....txt" dosyasi aracin yanina (olmazsa Masaustune) kaydedilir. Dosyayi gonderin.
+
+Baska cihaz icin: komut satirindan  OhmHidWatch.exe --only VID:PID --seconds 300

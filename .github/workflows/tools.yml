@@ -1,0 +1,43 @@
+name: Diagnostic tools
+
+# Ohm HID dinleme araci (kurulumsuz, tek dosya). Ana derlemelerden ve release'ten bagimsizdir.
+# Elle calistirin (Actions > Diagnostic tools > Run workflow) veya aracin dosyalari degisince calisir.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/HidWatch/**'
+      - 'src/BatteryTray/Interop/**'
+
+permissions:
+  contents: read
+
+jobs:
+  hidwatch:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish OhmHidWatch (self-contained, single file)
+        run: dotnet publish tools/HidWatch -c Release --nologo -o out/hidwatch
+
+      - name: Add the usage note
+        shell: pwsh
+        run: Copy-Item tools/HidWatch/KULLANIM-TR.txt out/hidwatch/
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Ohm-HidWatch-win-x64
+          path: |
+            out/hidwatch/OhmHidWatch.exe
+            out/hidwatch/KULLANIM-TR.txt
+          if-no-files-found: error
+          retention-days: 30
