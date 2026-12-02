@@ -664,9 +664,10 @@ internal static class Smoke
 
     private static void CheckGlassDialog(Window dialog, Window owner)
     {
-        if (dialog.Content is not Border { Background: SolidColorBrush { Color.A: < 255 } } ||
+        // Settings dialogs are fully opaque (nothing behind may show through) and keep the panel's owner and bounds.
+        if (dialog.Content is not Border { Background: SolidColorBrush { Color.A: 255 } } ||
             dialog.Owner != owner || dialog.Width > owner.ActualWidth)
-            throw new InvalidOperationException("The dialog did not match the glass settings panel.");
+            throw new InvalidOperationException("The dialog is not opaque, or it lost the owner or the settings panel bounds.");
     }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
