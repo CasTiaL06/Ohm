@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
-  - name: E-mail
-    url: https://github.com/DillanCidral/Joule#contact
-    about: Prefer not to post in public? / Prefere não publicar? dillan.apps@gmail.com
+  - name: Security or private report
+    url: https://github.com/CasTiaL06/Ohm/security/policy
+    about: Something you prefer not to post in public? See SECURITY.md / Prefere não publicar? Veja o SECURITY.md

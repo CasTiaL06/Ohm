@@ -2,7 +2,7 @@
 
 [English](architecture.md)
 
-O Joule é um executável único e autocontido, `win-x64` (.NET 8, WPF), que roda
+O Ohm é um executável único e autocontido, `win-x64` (.NET 8, WPF), que roda
 sem direitos de administrador.
 
 ## Camadas
@@ -13,12 +13,12 @@ src/BatteryTray/
   Interop/    APIs do Windows: HID, SetupAPI (Bluetooth), XInput
   Providers/  uma classe por família de hardware
   Ui/         painel, widget de borda, ícone da bandeja, boas-vindas, "Mandar meu aparelho"
-src/BatteryScan/   JouleScan: a ferramenta de captura; o app reaproveita o código dela
+src/BatteryScan/   OhmScan: a ferramenta de captura; o app reaproveita o código dela
 tools/diag/        diagnóstico e o autoteste
 ```
 
 `Core`, `Interop` e `Providers` não dependem da interface. O mesmo código de
-leitura roda no app, no JouleScan e no `tools/diag`.
+leitura roda no app, no OhmScan e no `tools/diag`.
 
 Os namespaces e as pastas ainda dizem `BatteryTray`, o primeiro nome do projeto.
 
@@ -48,7 +48,7 @@ Fica ao vivo só o que não toca no aparelho:
 - **Escuta passiva** (Attack Shark, Rapoo): um handle HID, aberto uma vez,
   recebe os relatórios que já estão passando. Escuta que caiu não é reaberta
   fora de uma leitura sob demanda.
-- **Bluetooth**: a cada 60 segundos o Joule relê o percentual que o Windows já
+- **Bluetooth**: a cada 60 segundos o Ohm relê o percentual que o Windows já
   guardou no nó do aparelho. Nada vai pelo rádio.
 
 A leitura ao vivo reaproveita as coleções da última varredura completa.
@@ -63,7 +63,7 @@ espera a resposta e limita a sessão a 48 perguntas. Veja o
 
 ## Dados, instalação e atualização
 
-- Os dados ficam em `%LOCALAPPDATA%\Joule\`: `settings.json`, `state.json`
+- Os dados ficam em `%LOCALAPPDATA%\Ohm\`: `settings.json`, `state.json`
   (cache) e `joule.log`.
 - Instalador e atualizador são do [Velopack](https://github.com/velopack/velopack).
   O app consulta o GitHub Releases ao abrir e a cada hora.

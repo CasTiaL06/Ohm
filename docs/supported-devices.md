@@ -5,10 +5,10 @@
 **Checked** means read on a real device. **Not tested** means written from
 open protocol documentation, with nobody having confirmed it on hardware yet.
 If you own a "not tested" device, tell us whether it works: open an
-[issue](https://github.com/DillanCidral/Joule/issues) or use
-**Send my device** inside Joule.
+[issue](https://github.com/CasTiaL06/Ohm/issues) or use
+**Send my device** inside Ohm.
 
-"Listens" means Joule sends nothing to the device. "Asks" means it sends the
+"Listens" means Ohm sends nothing to the device. "Asks" means it sends the
 each protocol query once per reading (see [SECURITY.md](../SECURITY.md)).
 
 ## Checked
@@ -18,12 +18,12 @@ each protocol query once per reading (see [SECURITY.md](../SECURITY.md)).
 | Attack Shark R1 | dongle | listens | Updates by itself while the mouse is awake. A mouse standing still sends nothing |
 | Attack Shark R1 | cable | presence | Shows "charging", no percentage |
 | Attack Shark V6 | dongle | listens | Seen only at 100% so far (the mouse sends a "full" message); lower levels use the same format as the X11 but are untested |
-| Rapoo MT760 Mini | dongle | listens | The mouse only reports when Rapoo's own software is running; otherwise Joule shows the last value with its age |
+| Rapoo MT760 Mini | dongle | listens | The mouse only reports when Rapoo's own software is running; otherwise Ohm shows the last value with its age |
 | Razer BlackShark V3 | dongle | asks | Asks once per reading (checked on hardware); between readings it keeps what the headset reported on its own, with its age |
-| DualSense (PS5) | cable; Bluetooth not tested yet | listens | Over Bluetooth the controller only reports battery after a program such as Steam writes to it; Joule only reads what it already sends |
+| DualSense (PS5) | cable; Bluetooth not tested yet | listens | Over Bluetooth the controller only reports battery after a program such as Steam writes to it; Ohm only reads what it already sends |
 | DualShock 4 (PS4) | cable and Bluetooth, not tested yet | listens | Same as the DualSense over Bluetooth |
 | Xbox controllers | adapter, cable | XInput | Coarse level (low / medium / full) on the adapter; "on cable" when wired |
-| 8BitDo Ultimate 2C | cable | XInput | Only "on cable", no percentage. On the dongle it reports a false value, which Joule discards |
+| 8BitDo Ultimate 2C | cable | XInput | Only "on cable", no percentage. On the dongle it reports a false value, which Ohm discards |
 | Any Bluetooth device | Bluetooth | reads Windows | The same number as *Settings > Bluetooth*. Nothing goes over the radio |
 | Zaopin ZPW MAX (8K) | `3554:F527` receiver | asks | Battery percentage confirmed on hardware |
 | AULA F75 | `258A:010C` cable | presence | Shows "wired", without inventing a percentage |
@@ -34,8 +34,8 @@ each protocol query once per reading (see [SECURITY.md](../SECURITY.md)).
 
 ### Reading the checked ATK devices
 
-Queries follow Joule's brand permissions, **Listen only** setting and global
-query limit. Allow the ATK brand when prompted. The providers run when Joule
+Queries follow Ohm's brand permissions, **Listen only** setting and global
+query limit. Allow the ATK brand when prompted. The providers run when Ohm
 starts, on **Refresh** and on the receiver's USB arrival. Reading a receiver
 that is already connected requires **Refresh**.
 

@@ -2,7 +2,7 @@
 
 [Português](SECURITY.pt-BR.md)
 
-Joule talks to hardware you depend on. During development, an aggressive HID
+Ohm talks to hardware you depend on. During development, an aggressive HID
 read loop knocked a mouse and a headset off USB for hours. The rules below
 exist because of that, and the code enforces them.
 
@@ -19,7 +19,7 @@ exist because of that, and the code enforces them.
 | Each device needs its own approval before Ohm sends a battery query. Approval is tied to its Windows HID identity. Older brand-wide approvals are ignored | `HidRequest` |
 | **Listen only** in Settings turns every question off, even for approved devices | `HidRequest` |
 | A model reported as misbehaving goes on a block list and never gets a question, even when allowed | `HidRequest.Blocked` |
-| No network code in the app or in JouleScan other than the updater, which only accepts this repository | checked by `tools/diag --selftest` |
+| No network code in the app or in OhmScan other than the updater, which only accepts this repository | checked by `tools/diag --selftest` |
 | The HID scan asks the device for strings, so it never runs on a timer | `Interop/HidInventory.cs` |
 | Never invent a number. No data is "no data", never "0%" | every provider |
 
@@ -27,7 +27,7 @@ What stays live between readings is only what does not touch the device: a
 passive listener that is already open, and the Bluetooth percentage Windows
 itself stored. Hovering the widget never triggers a reading.
 
-## What Joule sends to a device
+## What Ohm sends to a device
 
 - **Listen only**: Attack Shark, Rapoo, Incott, DualSense, XInput controllers
   and Bluetooth (for Bluetooth it reads the value Windows stored; nothing goes
@@ -51,9 +51,9 @@ with validation on real devices. Commands and addresses are documented in
 
 - No telemetry, no account, no server. The only network access is the updater
   checking GitHub Releases.
-- Joule writes only to `%LOCALAPPDATA%\Joule\`: `settings.json`, `state.json`
+- Ohm writes only to `%LOCALAPPDATA%\Ohm\`: `settings.json`, `state.json`
   (last value of each device) and `joule.log`.
-- **Send my device** saves a `.txt` in `%LOCALAPPDATA%\Joule\envios\` after
+- **Send my device** saves a `.txt` in `%LOCALAPPDATA%\Ohm\envios\` after
   removing serial numbers, Bluetooth addresses, the PC name, the user name and
   Bluetooth devices that are not peripherals (phone, speaker, car). You see
   the file before sending it, and you are the one who sends it. A GitHub issue
@@ -61,10 +61,10 @@ with validation on real devices. Commands and addresses are documented in
 
 ## If a device misbehaves
 
-If a device froze, dropped off USB or acted strangely after you opened Joule:
+If a device froze, dropped off USB or acted strangely after you opened Ohm:
 
-1. Close Joule (tray icon > Exit) and replug the dongle.
-2. Tell us: open an [issue](https://github.com/DillanCidral/Joule/issues) or
+1. Close Ohm (tray icon > Exit) and replug the dongle.
+2. Tell us: open an [issue](https://github.com/CasTiaL06/Ohm/issues) or
    write to di[redacted-email] with the device model, `joule.log` (tray
    icon > data folder) and which manufacturer software was open.
 

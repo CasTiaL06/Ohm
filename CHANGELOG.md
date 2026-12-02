@@ -3,6 +3,15 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 The version number lives only in `Directory.Build.props`. A release tag `vX.Y.Z` must match it and have a section here.
 
+## [0.1.9] - unreleased
+
+Branding cleanup in documents and GitHub templates. No app code changed.
+
+### Changed
+- Product name in `SECURITY.md`, `SECURITY.pt-BR.md`, `docs/` (supported devices, architecture, EN and PT) and the device issue template is now Ohm; the data folder is `%LOCALAPPDATA%\Ohm\`, the capture tool is OhmScan, issue links point to this repository.
+- The issue chooser no longer lists the original author's personal e-mail; it points to `SECURITY.md`.
+- Kept on purpose: the AGPL license, `THIRD-PARTY-NOTICES.md`, the credit to Joule in the READMEs, the statement about the original author's own November 2026 testing, the legacy translated READMEs (with their notice), and internal names that cannot change without side effects (the stored setting value "joule" for the widget handle colour, the `JouleChannel` build switch, old-profile migration, test strings).
+
 ## [0.1.8] - unreleased
 
 Z-order contention guard no longer punishes fast tray clicks.

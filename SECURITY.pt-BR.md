@@ -2,7 +2,7 @@
 
 [English](SECURITY.md)
 
-O Joule conversa com aparelhos dos quais você depende. Durante o
+O Ohm conversa com aparelhos dos quais você depende. Durante o
 desenvolvimento, uma leitura HID em loop derrubou um mouse e um fone do USB
 por horas. As regras abaixo existem por isso, e o código as impõe.
 
@@ -19,7 +19,7 @@ por horas. As regras abaixo existem por isso, e o código as impõe.
 | Cada aparelho precisa de autorização para receber uma pergunta de bateria. A permissão está vinculada à identidade HID no Windows. Permissões antigas por marca são ignoradas | `HidRequest` |
 | **Só escutar**, nas Configurações, desliga toda pergunta, até nos aparelhos permitidos | `HidRequest` |
 | Modelo relatado com problema entra numa lista de bloqueio e nunca recebe pergunta, mesmo permitido | `HidRequest.Blocked` |
-| Nenhum código de internet no app e no JouleScan fora do atualizador, que só aceita este repositório | conferido pelo `tools/diag --selftest` |
+| Nenhum código de internet no app e no OhmScan fora do atualizador, que só aceita este repositório | conferido pelo `tools/diag --selftest` |
 | A varredura HID pede strings ao aparelho, então nunca roda em timer | `Interop/HidInventory.cs` |
 | Nunca inventar número. Sem dado é "sem dado", nunca "0%" | todos os providers |
 
@@ -27,7 +27,7 @@ Entre uma leitura e outra, fica ao vivo só o que não toca no aparelho: a
 escuta passiva que já está aberta e o percentual do Bluetooth que o próprio
 Windows guardou. Passar o mouse no widget nunca dispara leitura.
 
-## O que o Joule manda para o aparelho
+## O que o Ohm manda para o aparelho
 
 - **Só escuta**: Attack Shark, Rapoo, Incott, DualSense, controles XInput e
   Bluetooth (no Bluetooth ele lê o valor que o Windows guardou; nada vai pelo
@@ -51,9 +51,9 @@ com validação nos aparelhos. Os comandos e endereços estão documentados em
 
 - Sem telemetria, sem conta, sem servidor. O único acesso à internet é o
   atualizador consultando o GitHub Releases.
-- O Joule grava só em `%LOCALAPPDATA%\Joule\`: `settings.json`, `state.json`
+- O Ohm grava só em `%LOCALAPPDATA%\Ohm\`: `settings.json`, `state.json`
   (último valor de cada aparelho) e `joule.log`.
-- O **Mandar meu aparelho** salva um `.txt` em `%LOCALAPPDATA%\Joule\envios\`
+- O **Mandar meu aparelho** salva um `.txt` em `%LOCALAPPDATA%\Ohm\envios\`
   depois de tirar números de série, endereços Bluetooth, o nome do PC, o nome
   de usuário e os Bluetooth que não são periférico (celular, caixa de som,
   carro). Você vê o arquivo antes de mandar, e quem manda é você. Um relato no
@@ -61,10 +61,10 @@ com validação nos aparelhos. Os comandos e endereços estão documentados em
 
 ## Se um aparelho se comportar mal
 
-Se um aparelho travou, sumiu do USB ou ficou estranho depois de abrir o Joule:
+Se um aparelho travou, sumiu do USB ou ficou estranho depois de abrir o Ohm:
 
-1. Feche o Joule (ícone da bandeja > Sair) e replugue o dongle.
-2. Conte para nós: abra um [relato](https://github.com/DillanCidral/Joule/issues)
+1. Feche o Ohm (ícone da bandeja > Sair) e replugue o dongle.
+2. Conte para nós: abra um [relato](https://github.com/CasTiaL06/Ohm/issues)
    ou escreva para di[redacted-email] com o modelo do aparelho, o
    `joule.log` (ícone da bandeja > pasta de dados) e qual software do
    fabricante estava aberto.
