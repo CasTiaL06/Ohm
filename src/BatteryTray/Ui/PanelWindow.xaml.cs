@@ -301,7 +301,7 @@ public partial class PanelWindow : Window
         Resources["Panel.CardPadding"] = new Thickness(12, _settings.CompactPanel ? 7 : 12, 12, _settings.CompactPanel ? 7 : 12);
     }
 
-    private Border? _scrim;
+    private System.Windows.Controls.Border? _scrim;
 
     /// <summary>Dims the panel behind a modal dialog. The dialog is shown with ShowDialog, so the panel is already disabled; the scrim only makes that visible.</summary>
     internal void DimBehindDialog(bool on)
@@ -310,7 +310,7 @@ public partial class PanelWindow : Window
         {
             if (_scrim is null)
             {
-                _scrim = new Border { Background = new SolidColorBrush(Color.FromArgb(0x70, 0, 0, 0)), Opacity = 0, CornerRadius = Root.CornerRadius };
+                _scrim = new System.Windows.Controls.Border { Background = new SolidColorBrush(Color.FromArgb(0x70, 0, 0, 0)), Opacity = 0, CornerRadius = Root.CornerRadius };
                 System.Windows.Controls.Panel.SetZIndex(_scrim, 1000);
                 Body.Children.Add(_scrim);
             }
