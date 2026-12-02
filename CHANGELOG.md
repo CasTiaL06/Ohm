@@ -3,6 +3,13 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 The version number lives only in `Directory.Build.props`. A release tag `vX.Y.Z` must match it and have a section here.
 
+## [0.1.7] - unreleased
+
+Tray-icon flicker: shortest possible time under the taskbar. Not claimed as eliminated; see docs/TASKBAR-ZORDER-TR.md.
+
+### Changed
+- When Explorer activates the taskbar (tray icon click) it puts the taskbar above the strip; Windows gives no supported way to prevent that. The strip is now put back as the very first step of the foreground event, before any logging, layout or DPI work (z-order only, same safety rules and rate limit as before). Tray flicker can only get shorter, never longer; the effect is not measured yet.
+
 ## [0.1.6] - unreleased
 
 Display-change recovery (fullscreen games), tray-icon z-order checks, opaque dialogs. Timing targets are not yet measured on Windows.

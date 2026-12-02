@@ -37,3 +37,13 @@ Doğrulanırsa seçenekler: (a) panele `WS_EX_NOACTIVATE` verip etkinleşmeden g
 ## v0.1.5 gerçek Windows testi (log)
 - Tray tıklamalarında göstergenin geri yükseltilmesi `msSinceForegroundChange` ile: 27 kez 0 ms, 12 kez 15-32 ms. Yani çoğu durumda görev çubuğu zaten üstteydi ve ön plan olayının içinde geri alındı. Kalan birkaç yükseltme (172 ms - 5,7 sn) ön plan olayı olmadan, Explorer'ın kendi kararıyla oluştu; bunları olay olmadan yakalamanın ucuz bir yolu yok.
 - Çözünürlük geçişleri (1920x1080 ↔ 1280x960): gecikmenin nedeni kodda. Geçiş sırasında ilk tarama yarı kurulmuş bir yerleşim döndürüyordu ("no room", anchor 885 sonra 857; dönüşte anchor 1497 sonra 1525), sonraki taramalar başarısız olunca 4-8 sn geri çekilme başlıyordu.
+
+## v0.1.6 sonrası: tray ikonu yanıp sönmesi, son değerlendirme
+Zincir: tray ikonuna tıklama → Explorer görev çubuğunu etkinleştirir ve üstte konumlandırır (çekirdekte, tıklamanın kendisinin sonucu) → ön plan olayı bize ulaşır → biz geri yükseltiriz. Göstergenin kapalı kaldığı süre, olay ile geri yükseltme arasındaki süredir; bir DWM karesi (~16 ms) bu aralığa denk gelirse bir kare yanıp söner. Logda `msSinceForegroundChange` 27 kez 0 ms, 12 kez 15-32 ms idi.
+
+Değerlendirilen ve **uygulanmayan** yollar:
+- Tıklamadan önce davranmak için düşük seviye fare kancası (`WH_MOUSE_LL`): her fare hareketinde çalışır, CPU maliyeti ve izleme/antivirüs şüphesi; sürekli kanca yasağıyla çelişir.
+- `EVENT_SYSTEM_CAPTURESTART`: yakalama, etkinleşmeden sonra gelir; daha erken sinyal vermez (doğrulanmadı).
+- Görev çubuğuna sahip/ebeveyn yapmak, enjeksiyon, UIAccess: yasaklı, kırılgan ya da kod imzası gerektirir.
+
+Uygulanan tek şey: geri yükseltmeyi olayın ilk işi yapmak (`RaiseIfBehindNow`). Önceden günlük yazımı ve tam `Place()` hesabından sonra yapılıyordu. Etki ölçülmedi; yanıp sönmenin tamamen biteceği garanti edilmez. Desteklenen API'lerle tamamen önlemek mümkün görünmüyor.

@@ -455,6 +455,7 @@ internal sealed class TaskbarIndicatorWindow : Window
         try
         {
             if (_closed) return;
+            RaiseIfBehindNow();   // first thing: shortest possible time under the taskbar
             _foregroundTick = Environment.TickCount64;
             if (DiagOn)
             {
@@ -477,6 +478,26 @@ internal sealed class TaskbarIndicatorWindow : Window
             _scanSoon.Start();
         }
         catch (Exception ex) { LogHealth("foreground hook", $"{ex.GetType().Name}: {ex.Message}", critical: true); }
+    }
+
+    /// <summary>
+    /// Fast path of the foreground event. When Explorer activates the taskbar (tray icon or taskbar click) it puts it
+    /// above the strip, and that cannot be prevented. The only thing left is how long the strip stays covered, so the
+    /// z-order is fixed here before any logging or layout work. Same rules as Place(): never over Task View or
+    /// previews, never while cloaked, rate-limited by TaskbarRaisePolicy, z-order only (no move, no resize, no activation).
+    /// </summary>
+    private void RaiseIfBehindNow()
+    {
+        if (_hwnd == IntPtr.Zero || !IsVisible || _layout is not { } layout) return;
+        var foreground = Native.ForegroundIdentity();
+        if (Native.IsTaskbarShellTransition(foreground.Class)) return;
+        var health = Native.TaskbarWindowHealth(_hwnd, layout.Shell);
+        if (!health.Valid || !health.Visible || health.CloakResult != 0 || health.Cloak != 0 || !health.BehindShell) return;
+        if (Native.TaskbarPreviewOverlaps(_hwnd, _bounds)) return;
+        if (!_raise.TryRaise(Environment.TickCount64, out _)) return;
+        int error = Native.RaiseTaskbarWindow(_hwnd);
+        if (DiagOn)
+            LogHealth("fast raise", $"taskbar was above the strip at the foreground event; setWindowPos=z-order only, error={error}, foreground class={foreground.Class}.", everyCall: true);
     }
 
     private void RequestScanSoon(int ms)
