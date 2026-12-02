@@ -26,7 +26,7 @@ internal sealed class TaskbarIndicatorWindow : Window
     private static int _layoutWorker, _helperRuns;
     private static readonly SemaphoreSlim HelperSlot = new(1);
     private readonly CancellationTokenSource _lifetime = new();
-    private long _nextDesktopRecovery, _nextScan, _scanMsTotal, _scanMsMax, _foregroundTick;
+    private long _nextDesktopRecovery, _nextScan, _scanMsTotal, _scanMsMax, _foregroundTick, _interactionTick;
     private DateTime? _lastLayoutUtc;
     private readonly Dictionary<string, long> _logTimes = new();
 
@@ -395,9 +395,13 @@ internal sealed class TaskbarIndicatorWindow : Window
         bool raise = false;
         if (behind)
         {
-            raise = _raise.TryRaise(Environment.TickCount64, out bool contention);
+            long now = Environment.TickCount64;
+            bool byEvent = TaskbarRaisePolicy.IsEventDriven(now, Math.Max(_foregroundTick, _interactionTick));
+            raise = _raise.TryRaise(now, byEvent, out bool contention);
             if (contention)
-                LogHealth("z-order contention", "the taskbar was put back above the strip 10 times in 10 s; pausing raises for 4 s.", critical: true);
+                LogHealth("z-order contention", byEvent
+                    ? "60 raises tied to foreground/panel events in 10 s; pausing event-driven raises for 1 s."
+                    : "the taskbar was put back above the strip 10 times in 10 s without any foreground change; pausing those raises for 4 s.", critical: true);
         }
         bool moved = _bounds != bounds || Native.WindowRect(this) != bounds || !health.Visible;
         if (moved || raise)
@@ -494,7 +498,7 @@ internal sealed class TaskbarIndicatorWindow : Window
         var health = Native.TaskbarWindowHealth(_hwnd, layout.Shell);
         if (!health.Valid || !health.Visible || health.CloakResult != 0 || health.Cloak != 0 || !health.BehindShell) return;
         if (Native.TaskbarPreviewOverlaps(_hwnd, _bounds)) return;
-        if (!_raise.TryRaise(Environment.TickCount64, out _)) return;
+        if (!_raise.TryRaise(Environment.TickCount64, true, out _)) return;   // we are inside a foreground event
         int error = Native.RaiseTaskbarWindow(_hwnd);
         if (DiagOn)
             LogHealth("fast raise", $"taskbar was above the strip at the foreground event; setWindowPos=z-order only, error={error}, foreground class={foreground.Class}.", everyCall: true);
@@ -528,6 +532,7 @@ internal sealed class TaskbarIndicatorWindow : Window
     internal void ProbeZOrder()
     {
         if (_closed) return;
+        _interactionTick = Environment.TickCount64;   // raises in the next 1.5 s belong to this panel event
         Place();
         StartFrameProbe();
     }

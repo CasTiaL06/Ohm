@@ -3,6 +3,13 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 The version number lives only in `Directory.Build.props`. A release tag `vX.Y.Z` must match it and have a section here.
 
+## [0.1.8] - unreleased
+
+Z-order contention guard no longer punishes fast tray clicks.
+
+### Fixed
+- Clicking the tray icon 7-10 times in a row made the strip disappear for 4 s. The guard counted every raise alike (10 per 10 s, then a 4 s pause), but each click legitimately causes several raises (foreground event, frame checks, panel show/hide). Raises are now counted in two groups: tied to an event (within 1.5 s of a foreground change or a panel show/hide; cap 60 per 10 s, then a 1 s pause) and unexplained (no such event, which is what a real fight over the top position looks like because the strip never changes the foreground; the strict 10 per 10 s and 4 s pause stay). A pause of one group never blocks the other.
+
 ## [0.1.7] - unreleased
 
 Tray-icon flicker: shortest possible time under the taskbar. Not claimed as eliminated; see docs/TASKBAR-ZORDER-TR.md.

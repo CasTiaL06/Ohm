@@ -526,14 +526,30 @@ internal static partial class SelfTest
             TaskbarScanResult.Parse("") is null && TaskbarScanResult.Parse("not json") is null &&
             !TaskbarScanResult.Success(0, "x", [weather]).IsValid);
         var tbPol = new TaskbarRaisePolicy();
-        bool tbTen = Enumerable.Range(0, 10).All(i => tbPol.TryRaise(i * 200L, out _));
-        bool tbEleventh = !tbPol.TryRaise(2000, out bool tbCooldown) && tbCooldown;
-        bool tbPaused = !tbPol.TryRaise(3000, out _) && !tbPol.TryRaise(5999, out _);
-        Check("z-order raises need 120 ms spacing, pause 4 s after ten in ten seconds, then resume",
-            tbTen && tbEleventh && tbPaused && tbPol.TryRaise(6000, out _)
-            && new Func<bool>(() => { var p = new TaskbarRaisePolicy(); return p.TryRaise(0, out _) && !p.TryRaise(100, out _) && p.TryRaise(120, out _); })()
+        bool tbTen = Enumerable.Range(0, 10).All(i => tbPol.TryRaise(i * 200L, false, out _));
+        bool tbEleventh = !tbPol.TryRaise(2000, false, out bool tbCooldown) && tbCooldown;
+        bool tbPaused = !tbPol.TryRaise(3000, false, out _) && !tbPol.TryRaise(5999, false, out _);
+        Check("real contention (raises with no foreground event): 120 ms spacing, 4 s pause after ten in ten seconds, then resume",
+            tbTen && tbEleventh && tbPaused && tbPol.TryRaise(6000, false, out _)
+            && new Func<bool>(() => { var p = new TaskbarRaisePolicy(); return p.TryRaise(0, false, out _) && !p.TryRaise(100, false, out _) && p.TryRaise(120, false, out _); })()
             && TaskbarRaisePolicy.SettleOffsetsMs.Zip(TaskbarRaisePolicy.SettleOffsetsMs.Skip(1), (a, b) => a < b).All(ok => ok)
             && TaskbarRaisePolicy.SettleOffsetsMs[^1] <= 1000);
+        var tbUser = new TaskbarRaisePolicy();
+        Check("twenty quick panel open/close cycles (two event-driven raises each, 400 ms apart) are never blocked",
+            Enumerable.Range(0, 20).All(i => tbUser.TryRaise(i * 400L, true, out _) && tbUser.TryRaise(i * 400L + 130, true, out _)));
+        var tbMixed = new TaskbarRaisePolicy();
+        Check("an unexplained-contention pause never blocks the raise for a real click",
+            Enumerable.Range(0, 10).All(i => tbMixed.TryRaise(i * 200L, false, out _))
+            && !tbMixed.TryRaise(2000, false, out bool tbMixedCooldown) && tbMixedCooldown
+            && !tbMixed.TryRaise(2300, false, out _) && tbMixed.TryRaise(2300, true, out _));
+        var tbFlood = new TaskbarRaisePolicy();
+        Check("event-driven raises are still capped (60 in 10 s, then a 1 s pause, then resume)",
+            Enumerable.Range(0, 60).All(i => tbFlood.TryRaise(i * 150L, true, out _))
+            && !tbFlood.TryRaise(9000, true, out bool tbFloodCooldown) && tbFloodCooldown
+            && !tbFlood.TryRaise(9500, true, out _) && tbFlood.TryRaise(10001, true, out _));
+        Check("a raise belongs to an event only within 1.5 s of it, and never when there was no event",
+            !TaskbarRaisePolicy.IsEventDriven(1000, 0) && TaskbarRaisePolicy.IsEventDriven(2000, 1000)
+            && TaskbarRaisePolicy.IsEventDriven(2500, 1000) && !TaskbarRaisePolicy.IsEventDriven(2501, 1000));
         Check("memory probe reports working set, private bytes and managed heap separately",
             MemoryProbe.Describe() is { } tbMemory && tbMemory.StartsWith("Memory: workingSet=") && tbMemory.Contains(", private=")
             && tbMemory.Contains(", managedHeap=") && tbMemory.Contains("handles="));

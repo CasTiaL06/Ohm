@@ -47,3 +47,6 @@ Değerlendirilen ve **uygulanmayan** yollar:
 - Görev çubuğuna sahip/ebeveyn yapmak, enjeksiyon, UIAccess: yasaklı, kırılgan ya da kod imzası gerektirir.
 
 Uygulanan tek şey: geri yükseltmeyi olayın ilk işi yapmak (`RaiseIfBehindNow`). Önceden günlük yazımı ve tam `Place()` hesabından sonra yapılıyordu. Etki ölçülmedi; yanıp sönmenin tamamen biteceği garanti edilmez. Desteklenen API'lerle tamamen önlemek mümkün görünmüyor.
+
+## v0.1.7 testi: art arda tray tıklaması ve çekişme koruması
+Her tıklama birkaç meşru yükseltme üretir (hızlı yol, kare kontrolleri, panel göster/gizle). Eski politika hepsini aynı sayıyordu (10 / 10 sn, sonra 4 sn duraklama), bu yüzden 7-10 tıklama gerçek bir çekişme olmadan korumayı tetikliyordu. Ayrım: gerçek çekişmede göstergenin yükseltmesi ön plan penceresini değiştirmez, yani yükseltmenin yanında bir ön plan/panel olayı yoktur. v0.1.8'de "olaya bağlı" (olaydan sonra 1,5 sn içinde; üst sınır 60 / 10 sn, 1 sn duraklama) ve "açıklanamayan" (sıkı sınır 10 / 10 sn, 4 sn duraklama) yükseltmeler ayrı sayılır; biri diğerini engellemez.
