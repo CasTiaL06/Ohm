@@ -275,9 +275,15 @@ internal static class Smoke
         if (optionsWindow.Title != "Görev çubuğu göstergesi")
             throw new InvalidOperationException("Taskbar options Turkish title missing.");
         CheckSettingsDialog(optionsWindow);
-        if (optionsWindow.Content is not Border { Background: SolidColorBrush { Color.A: < 255 } } ||
+        // The dialog surface must be fully opaque (the settings text behind it used to show through), the panel
+        // behind it is dimmed by a scrim, and the dialog keeps the panel's bounds.
+        if (optionsWindow.Content is not Border { Background: SolidColorBrush { Color.A: 255 } } ||
             optionsWindow.Owner != optionsOwner || optionsWindow.Width > optionsOwner.ActualWidth)
-            throw new InvalidOperationException("Taskbar options did not inherit glass and the settings panel bounds.");
+            throw new InvalidOperationException("Taskbar options surface is not opaque, or it lost the owner or the settings panel bounds.");
+        app.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);   // lets Loaded run
+        var panelBody = (Grid)optionsOwner.FindName("Body");
+        if (!panelBody.Children.OfType<Border>().Any(child => System.Windows.Controls.Panel.GetZIndex(child) == 1000))
+            throw new InvalidOperationException("The panel was not dimmed behind the taskbar options dialog.");
         if (Descendants(optionsWindow).OfType<CheckBox>().Any())
             throw new InvalidOperationException("Taskbar options still use the default checkboxes.");
         optionsWindow.Close();

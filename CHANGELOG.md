@@ -9,7 +9,7 @@ Display-change recovery (fullscreen games), tray-icon z-order checks, opaque dia
 
 ### Fixed
 - Resolution changes (for example Alt+Tab from a fullscreen game): the strip stayed hidden for 5-10 s. In the log the first scan after the change returned a half-built layout, and the following scans failed and triggered the 4-8 s back-off. Now a display change (WM_DISPLAYCHANGE, or a changed taskbar geometry) resets the back-off, starts quick scans every ~150 ms (failures during recovery retry after 250 ms, no back-off, for up to 8 s) and the first placement waits for two identical looks, so a half-built layout can neither be used nor make the strip jump by a few tens of pixels.
-- Settings sub-windows (taskbar indicator, device options, history, diagnostics): the dialog surface was 88-93% opaque in the glass themes, so the text behind it showed through. It is now fully opaque (same colours), the panel behind is dimmed, and the dialog fades/scales in. Close, Save and Cancel are unchanged.
+- Settings sub-windows (taskbar indicator, device options, history, diagnostics): the dialog surface was 88-93% opaque in the glass themes, so the text behind it showed through. It is now fully opaque (same colours), the panel behind is dimmed, and the dialog fades/scales in. Close, Save and Cancel are unchanged. The UI smoke test now expects an opaque surface and the dimmed panel (it used to expect a translucent one).
 
 ### Changed
 - The taskbar z-order is also checked when the panel is shown or hidden (the log showed Windows re-raising the taskbar around panel activation changes).
