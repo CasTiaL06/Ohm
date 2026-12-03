@@ -3,6 +3,13 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 The version number lives only in `Directory.Build.props`. A release tag `vX.Y.Z` must match it and have a section here.
 
+## [0.2.1] - unreleased
+
+Passive HID diagnostic tool. The Ohm app itself behaves like 0.1.8; no tag before this one carries the tool. (A v0.2.0 tag was created before its version and changelog entry existed and was never released.)
+
+### Added
+- `OhmHidWatch.exe`: a standalone, no-install tool that only listens to a device's HID input reports (nothing is written to the device), with millisecond timestamps, Windows device arrival/removal events (VID:PID and interface only) and key marks for "cable plugged/unplugged". No serial number, device path or computer name is recorded. It is built by the separate "Diagnostic tools" workflow as the artifact `Ohm-HidWatch-win-x64` and is not part of the Setup or Portable packages.
+
 ## [0.1.9] - unreleased
 
 Branding cleanup in documents and GitHub templates. No app code changed.
