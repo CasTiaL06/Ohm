@@ -32,6 +32,14 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
 
+  <!-- Ana uygulamayla ayni using yapisi: UseWPF acikken SDK System.IO'yu orttuk using'lerden cikarir
+       (Path cakismasi), bu yuzden geri eklenir; WPF ile cakisan WinForms/Drawing using'leri cikarilir. -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+
   <ItemGroup>
     <Compile Include="*.cs" />
     <Compile Include="..\..\src\BatteryTray\Core\**\*.cs" />
