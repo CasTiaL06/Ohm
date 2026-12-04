@@ -1,4 +1,4 @@
-using BatteryTray.Interop;
+﻿using BatteryTray.Interop;
 
 namespace BatteryTray.Core;
 
@@ -219,6 +219,14 @@ public sealed class DeviceEntry
             last = cache.TimestampUtc;
         return history is { } recorded && (last is null || recorded > last) ? recorded : last;
     }
+
+    /// <summary>A new entry with the same identity and a different reading. The old entry stays as it was, so "was it charging before?" comparisons keep working.</summary>
+    internal DeviceEntry WithReading(BatteryReading reading) => new()
+    {
+        Key = Key, DisplayName = DisplayName, HardwareId = HardwareId, ProviderName = ProviderName,
+        Manufacturer = Manufacturer, ContainerId = ContainerId, Reading = reading, Kind = Kind,
+        Origin = Origin, IsLive = IsLive, Cache = Cache, IsConnected = IsConnected,
+    };
 
     public string? EffectiveLevel =>
         Reading.Level ?? (Reading.Status is ReadingStatus.NoData or ReadingStatus.Disconnected ? Cache?.Level : null);

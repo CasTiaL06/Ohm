@@ -1,4 +1,4 @@
-using BatteryTray.Interop;
+﻿using BatteryTray.Interop;
 
 namespace BatteryTray.Core;
 
@@ -63,6 +63,8 @@ public sealed class ReadingService : IDisposable
 
         foreach (var p in registry.HidProviders.OfType<IPassiveListenerProvider>())
             p.ValueChanged += () => LiveValueChanged?.Invoke();
+        foreach (var source in registry.StandaloneProviders.OfType<IChargeEventSource>())
+            source.ChargeChanged += () => LiveValueChanged?.Invoke();
     }
 
     /// <summary>
@@ -109,6 +111,7 @@ public sealed class ReadingService : IDisposable
                 .Concat(btEntries)
                 .ToList();
             if (bluetooth) RemoveBluetoothDuplicates(devices);
+            ApplyChargeEvents(devices);
             devices.Sort(CompareForDisplay);
 
             return new RefreshResult { Devices = devices, WhenUtc = previous.WhenUtc, FatalError = previous.FatalError };
@@ -653,8 +656,42 @@ public sealed class ReadingService : IDisposable
         catch (Exception ex) { Log.Error("EnsurePassiveListeners", ex); }
     }
 
+    /// <summary>
+    /// Between full reads, applies the charging state a device announced on its own (cable plugged/unplugged) to its
+    /// fresh reading. A new entry is built, so the change detection that compares old and new still sees the change.
+    /// </summary>
+    private void ApplyChargeEvents(List<DeviceEntry> devices)
+    {
+        var sources = _registry.StandaloneProviders.OfType<IChargeEventSource>().Where(s => s.IsListening).ToList();
+        if (sources.Count == 0) return;
+        var now = DateTime.UtcNow;
+        for (int i = 0; i < devices.Count; i++)
+        {
+            foreach (var source in sources)
+            {
+                if (ChargeOverlay.Apply(devices[i].Reading, source.Latest(devices[i].Key), now) is not { } updated) continue;
+                var copy = devices[i].WithReading(updated);
+                _cache.Update(copy.Key, copy.DisplayName, copy.HardwareId, copy.Reading);
+                copy.Cache = _cache.Get(copy.Key);
+                Log.Write($"Carga avisada pelo aparelho: {copy.Key} carregando={updated.ConfirmedCharging}.");
+                devices[i] = copy;
+                break;
+            }
+        }
+    }
+
     private void EnsurePassiveListeners(List<HidCollection> collections)
     {
+        foreach (var source in _registry.StandaloneProviders.OfType<IChargeEventSource>())
+        {
+            try
+            {
+                // Same user switch as the other passive listeners ("listening" setting).
+                if (_settings.PassiveListenersEnabled) source.EnsureListening(collections);
+                else source.StopListening();
+            }
+            catch (Exception ex) { Log.Error("EnsureListening(charge)", ex); }
+        }
         foreach (var provider in _registry.HidProviders.OfType<IPassiveListenerProvider>())
         {
             try { provider.EnsureListening(collections); }
@@ -681,6 +718,10 @@ public sealed class ReadingService : IDisposable
         {
             if (_listenersStopped) return;
             _listenersStopped = true;
+            foreach (var source in _registry.StandaloneProviders.OfType<IChargeEventSource>())
+            {
+                try { source.StopListening(); } catch (Exception ex) { Log.Error("StopListening(charge)", ex); }
+            }
             foreach (var provider in _registry.HidProviders.OfType<IPassiveListenerProvider>())
             {
                 try { provider.StopListening(); } catch (Exception ex) { Log.Error("StopListening", ex); }

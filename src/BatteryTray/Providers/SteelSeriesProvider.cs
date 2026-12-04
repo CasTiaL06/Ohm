@@ -1,4 +1,4 @@
-using BatteryTray.Core;
+﻿using BatteryTray.Core;
 using BatteryTray.Interop;
 
 namespace BatteryTray.Providers;
@@ -19,10 +19,43 @@ namespace BatteryTray.Providers;
 /// Fora por ora: Arctis 9 e Arctis Pro Wireless (colecao sem usage vendor
 /// conhecida e, no Pro, duas perguntas por leitura). Sem SteelSeries nesta
 /// casa: quem confirma sao os testadores.
+///
+/// Carga avisada pelo proprio fone (so Arctis Nova 5, dongle 1038:2232): ao plugar/desplugar o cabo o fone manda
+/// sozinho, na colecao FF00/01, o relatorio "BB 01 03" (plugou) ou "BB 03 03" (desplugou). Observado em 4 de 4
+/// ensaios (OhmHidWatch, 2026-12-03) e cruzado com o horario das acoes; NAO consta de documentacao do fabricante.
+/// So esses dois valores exatos valem; qualquer outro e' ignorado. Escuta passiva, nada e' enviado ao fone.
 /// </summary>
-public sealed class SteelSeriesProvider : IStandaloneProvider
+public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSource
 {
     private const ushort Vid = 0x1038;
+    private const ushort Nova5Dongle = 0x2232;
+    private readonly ChargeEventListener _chargeEvents;
+
+    public SteelSeriesProvider() => _chargeEvents = new ChargeEventListener(IsNova5ChargeChannel, Nova5ChargeEvent);
+
+    private static bool IsNova5ChargeChannel(HidCollection c) =>
+        c.Vid == Vid && c.Pid == Nova5Dongle && c.UsagePage == 0xFF00 && c.Usage == 0x01;
+
+    /// <summary>true = cabo plugado (BB 01 03), false = desplugado (BB 03 03), null = nao entendido. Aceita com ou sem o byte de report id 0.</summary>
+    internal static bool? Nova5ChargeEvent(byte[] report)
+    {
+        byte[] d = report.Length > 0 && report[0] == 0x00 ? report[1..] : report;
+        if (d.Length < 3 || d[0] != 0xBB || d[2] != 0x03) return null;
+        return d[1] switch { 0x01 => true, 0x03 => false, _ => null };
+    }
+
+    public event Action? ChargeChanged
+    {
+        add => _chargeEvents.Changed += value;
+        remove => _chargeEvents.Changed -= value;
+    }
+
+    public void EnsureListening(IReadOnlyList<HidCollection> collections) => _chargeEvents.Ensure(collections);
+    public void StopListening() => _chargeEvents.Stop();
+    public bool IsListening => _chargeEvents.IsListening;
+    public ChargeEvent? Latest(string deviceKey) =>
+        string.Equals(deviceKey, $"steelseries:{Nova5Dongle:X4}", StringComparison.OrdinalIgnoreCase) ? _chargeEvents.Latest : null;
+
     private static readonly TimeSpan AskTimeout = TimeSpan.FromSeconds(1);
 
     /// <summary>Null = o aparelho esta desligado ou fora do alcance da base.</summary>

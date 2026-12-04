@@ -519,6 +519,49 @@ internal static partial class SelfTest
             TbRun(s => s.Invalidate(requireSettled: true),
                 s => s.Observe(tbCovered, tbCovered, "auto", 0).Reason == TaskbarPlacementState.WaitingSettled
                      && s.Observe(tbCovered, tbCovered, "auto", 150) is { Side: null, Reason: "no room on either side" }));
+        byte[] cgPlug = new byte[65]; cgPlug[1] = 0xBB; cgPlug[2] = 0x01; cgPlug[3] = 0x03;     // captured: 00 BB 01 03 ...
+        byte[] cgUnplug = new byte[65]; cgUnplug[1] = 0xBB; cgUnplug[2] = 0x03; cgUnplug[3] = 0x03; // captured: 00 BB 03 03 ...
+        Check("Nova 5 charge announcement: exactly the two captured reports are understood, with or without the report id",
+            SteelSeriesProvider.Nova5ChargeEvent(cgPlug) == true && SteelSeriesProvider.Nova5ChargeEvent(cgUnplug) == false
+            && SteelSeriesProvider.Nova5ChargeEvent(cgPlug[1..]) == true && SteelSeriesProvider.Nova5ChargeEvent(cgUnplug[1..]) == false
+            && SteelSeriesProvider.Nova5ChargeEvent(new byte[] { 0x00, 0xBB, 0x02, 0x03 }) is null
+            && SteelSeriesProvider.Nova5ChargeEvent(new byte[] { 0x00, 0xBB, 0x01, 0x04 }) is null
+            && SteelSeriesProvider.Nova5ChargeEvent(new byte[] { 0x00, 0xB0, 0x01, 0x03 }) is null
+            && SteelSeriesProvider.Nova5ChargeEvent(new byte[] { 0x00, 0xBB }) is null && SteelSeriesProvider.Nova5ChargeEvent([]) is null);
+        var cgListener = new ChargeEventListener(_ => true, SteelSeriesProvider.Nova5ChargeEvent);
+        int cgRaised = 0;
+        cgListener.Changed += () => cgRaised++;
+        cgListener.Feed(cgPlug); cgListener.Feed(cgPlug); cgListener.Feed(new byte[] { 0x00, 0xBB, 0x02, 0x03 });
+        bool cgAfterPlug = cgListener.Latest is { Charging: true } && cgRaised == 1;
+        cgListener.Feed(cgUnplug);
+        bool cgAfterUnplug = cgListener.Latest is { Charging: false } && cgRaised == 2;
+        cgListener.Stop();
+        Check("charge listener raises only when the announced state really changes, ignores unknown reports and forgets on stop",
+            cgAfterPlug && cgAfterUnplug && cgListener.Latest is null && !cgListener.IsListening);
+        var cgNow = DateTime.UtcNow;
+        var cgRead = BatteryReading.Percentage(84, observedUtc: cgNow.AddMinutes(-2), confirmedCharging: false);
+        var cgOnPlug = ChargeOverlay.Apply(cgRead, new ChargeEvent(true, cgNow.AddSeconds(-1)), cgNow);
+        var cgOnUnplug = cgOnPlug is null ? null : ChargeOverlay.Apply(cgOnPlug, new ChargeEvent(false, cgNow), cgNow);
+        Check("charging announced between reads flips the fresh reading with the same percentage, even when the percentage did not change",
+            cgOnPlug is { Percent: 84, ConfirmedCharging: true, ChargingStateKnown: true } && !string.IsNullOrEmpty(cgOnPlug.ChargeText)
+            && cgOnUnplug is { Percent: 84, ConfirmedCharging: false, ChargingStateKnown: true } && string.IsNullOrEmpty(cgOnUnplug.ChargeText)
+            && cgRead.ConfirmedCharging == false);
+        Check("an announcement never changes what it should not: newer real read, stale percentage, same state, no percentage, applied twice",
+            ChargeOverlay.Apply(cgRead, new ChargeEvent(true, cgNow.AddMinutes(-3)), cgNow) is null
+            && ChargeOverlay.Apply(BatteryReading.Percentage(84, observedUtc: cgNow.AddMinutes(-20), confirmedCharging: false), new ChargeEvent(true, cgNow), cgNow) is null
+            && ChargeOverlay.Apply(cgRead, new ChargeEvent(false, cgNow), cgNow) is null
+            && ChargeOverlay.Apply(BatteryReading.Coarse("FULL"), new ChargeEvent(true, cgNow), cgNow) is null
+            && ChargeOverlay.Apply(BatteryReading.NoData("x"), new ChargeEvent(true, cgNow), cgNow) is null
+            && ChargeOverlay.Apply(cgRead, null, cgNow) is null
+            && cgOnPlug is not null && ChargeOverlay.Apply(cgOnPlug, new ChargeEvent(true, cgNow.AddSeconds(-1)), cgNow) is null);
+        var cgEntry = new DeviceEntry { Key = "steelseries:2232", DisplayName = "Headset", Reading = cgRead, IsConnected = true, Kind = DeviceKind.Headset, Origin = "Dongle", ProviderName = "SteelSeries", HardwareId = "1038:2232", IsLive = false };
+        var cgCopy = cgEntry.WithReading(cgOnPlug!);
+        Check("a new entry is built for the changed reading, so old and new can still be compared",
+            !ReferenceEquals(cgEntry, cgCopy) && cgEntry.Reading.ConfirmedCharging == false && cgCopy.Reading.ConfirmedCharging
+            && cgCopy.Key == cgEntry.Key && cgCopy.IsConnected && cgCopy.Kind == DeviceKind.Headset && cgCopy.Origin == "Dongle" && cgCopy.HardwareId == "1038:2232");
+        Check("the charge announcement is limited to the verified Nova 5 dongle and only that row",
+            new SteelSeriesProvider().Latest("steelseries:2232") is null && new SteelSeriesProvider().Latest("steelseries:2253") is null
+            && !new SteelSeriesProvider().IsListening);
         Check("a UI Automation scan survives the helper-process JSON round trip and failures are never valid layouts",
             tbScan is { IsValid: true, Anchor: 1700, Source: "tray window" } &&
             tbScan.Rectangles().SequenceEqual([weather, crowdedRight]) &&

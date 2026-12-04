@@ -3,6 +3,18 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 The version number lives only in `Directory.Build.props`. A release tag `vX.Y.Z` must match it and have a section here.
 
+## [0.2.2] - unreleased
+
+Cable plug/unplug of the SteelSeries Arctis Nova 5 is noticed on its own. Not yet verified on Windows with the finished app.
+
+### Added
+- The Arctis Nova 5 (USB dongle 1038:2232) announces cable plug and unplug by itself on its FF00/01 collection: `BB 01 03` (plugged) and `BB 03 03` (unplugged). This was captured with OhmHidWatch in 4 of 4 tries, each report arriving before the key mark, and is not in any manufacturer document. Ohm now listens passively for exactly those two reports (one read-only handle, nothing is sent to the device, no timer, no polling) and updates the charging state of the headset's fresh reading, even when the percentage did not change. Panel, tray icon (including the charging animation) and the taskbar strip update through the existing live-refresh path, with the panel closed too. Any other value in that report is ignored.
+- `IChargeEventSource`, a general way for other devices to do the same once their own announcements are captured and verified. Nothing is applied to any other device.
+
+### Limits (by design)
+- The percentage still comes from the normal read (start, login, Refresh, device arrival). The announcement only corrects the charging state of a reading that is at most 15 minutes old; after that the reading is shown as stale until the next read, as before. A manual Refresh always wins over an announcement.
+- The listener follows the "listening" setting and is closed with the other passive listeners.
+
 ## [0.2.1] - unreleased
 
 Passive HID diagnostic tool. The Ohm app itself behaves like 0.1.8; no tag before this one carries the tool. (A v0.2.0 tag was created before its version and changelog entry existed and was never released.)
