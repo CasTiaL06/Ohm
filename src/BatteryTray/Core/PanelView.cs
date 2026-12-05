@@ -1,4 +1,4 @@
-namespace BatteryTray.Core;
+﻿namespace BatteryTray.Core;
 
 public enum ValueKind
 {
@@ -156,7 +156,7 @@ public static class PanelView
         bool stale = fromCache || age > StaleAfter;
         bool live = d.IsLive && !stale;
 
-        bool charging = !fromCache && !stale && r.IsCharging;
+        bool charging = !fromCache && (!stale || ChargeFreshness.Announced(r, nowUtc)) && r.IsCharging;
         string? note = low && !charging
             ? (kind == ValueKind.Percent ? L.T($"abaixo de {threshold}%", $"below {threshold}%") : L.T("bateria baixa", "low battery"))
             : stale ? r.Detail : null;

@@ -53,6 +53,8 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
     public void EnsureListening(IReadOnlyList<HidCollection> collections) => _chargeEvents.Ensure(collections);
     public void StopListening() => _chargeEvents.Stop();
     public bool IsListening => _chargeEvents.IsListening;
+    public ushort VendorId => Vid;
+    public DateTime? LastAnnouncementUtc => _chargeEvents.LastHeardUtc;
     public ChargeEvent? Latest(string deviceKey) =>
         string.Equals(deviceKey, $"steelseries:{Nova5Dongle:X4}", StringComparison.OrdinalIgnoreCase) ? _chargeEvents.Latest : null;
 

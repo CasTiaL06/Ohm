@@ -1,4 +1,4 @@
-namespace BatteryTray.Core;
+﻿namespace BatteryTray.Core;
 
 internal readonly record struct TrayBatteryState(int? Minimum, bool Charging)
 {
@@ -25,7 +25,7 @@ internal readonly record struct TrayBatteryState(int? Minimum, bool Charging)
             var reading = device.Reading;
             if (reading.Status == ReadingStatus.Ok && !reading.InvalidReportedPercent && reading.EffectiveObservedUtc <= now)
             {
-                charging |= reading.ConfirmedCharging && now - reading.EffectiveObservedUtc <= PanelView.StaleAfter;
+                charging |= reading.ConfirmedCharging && ChargeFreshness.IsCurrent(reading, now);
                 if (reading.Percent is >= 0 and <= 100)
                 {
                     Include(reading.Percent);

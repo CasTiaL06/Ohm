@@ -1,4 +1,4 @@
-namespace BatteryTray.Core;
+﻿namespace BatteryTray.Core;
 
 public sealed class TaskbarIndicatorSettings
 {
@@ -11,7 +11,8 @@ public sealed class TaskbarIndicatorSettings
     public bool PinnedOnly { get; set; }
     public bool UseLowColor { get; set; } = true;
     [System.Text.Json.Serialization.JsonPropertyName("HideStripInFullscreen")]
-    public bool HideInFullscreen { get; set; }
+    /// <summary>On by default: a fullscreen video or game must not have a strip floating over it. A saved choice is kept.</summary>
+    public bool HideInFullscreen { get; set; } = true;
     public string Placement { get; set; } = "auto";
     public bool PlacementDiagnostics { get; set; }
     public bool ShowInactive { get; set; }

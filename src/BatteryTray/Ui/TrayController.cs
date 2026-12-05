@@ -1069,6 +1069,7 @@ public sealed class TrayController : IDisposable
         if (EffectivePlace(NoticeKind.Reading) != "widget" || DeferNotifications() || NotificationsMuted()) return;
         foreach (var a in plan)
         {
+            if (_service.IsCableSideEffect(a.HardwareId)) continue;
             if (_settings.PreferencesFor(a.Key)?.MuteNotifications == true) continue;
             _pendingReading.Add(a.Key);
             Widget.Notify(new Notice(a.Key, a.Name, a.Kind, NoticeKind.Reading));
@@ -1098,6 +1099,13 @@ public sealed class TrayController : IDisposable
         // Todo aparelho que conectou, ate sem suporte: sem aviso parecia que o app nao viu.
         foreach (var d in now.Values.Where(d => d.IsConnected))
         {
+            if (_service.IsCableSideEffect(d.HardwareId))
+            {
+                // The charging cable makes Windows add/remove HID interfaces; that is not a connection.
+                _pendingReading.Remove(d.Key);
+                Log.Write($"Aviso de conexao ignorado (efeito do cabo de carga): {d.Key}.");
+                continue;
+            }
             bool wasOn = old.TryGetValue(d.Key, out var o) && o.IsConnected;
             if (wasOn && !_pendingReading.Contains(d.Key) && !arrived.Contains(d.Key)) continue;
             _pendingReading.Remove(d.Key);
@@ -1120,6 +1128,11 @@ public sealed class TrayController : IDisposable
         foreach (var o in old.Values.Where(o => o.IsConnected))
         {
             if ((now.TryGetValue(o.Key, out var n) && n.IsConnected) || arrived.Contains(o.Key)) continue;
+            if (_service.IsCableSideEffect(o.HardwareId))
+            {
+                Log.Write($"Aviso de desconexao ignorado (efeito do cabo de carga): {o.Key}.");
+                continue;
+            }
             Announce(new Notice(o.Key, o.DisplayName, o.Kind, NoticeKind.Disconnected));
         }
     }

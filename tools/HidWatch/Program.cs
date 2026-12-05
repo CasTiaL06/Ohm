@@ -25,6 +25,7 @@ internal static class Program
     private static readonly ConcurrentQueue<string> Pending = new();
     private static readonly List<string> Timeline = new();
     private static HashSet<string> _filter = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, byte> Companions = new(StringComparer.OrdinalIgnoreCase);   // same vendor, other PID, appeared during the run
     private static long _rescanAt;
     private static int _otherDeviceEvents;
     private static int _timelineDropped;
@@ -59,7 +60,8 @@ internal static class Program
         Console.WriteLine("  2) Sarj kablosunu TAKIN ve hemen klavyede 1 tusuna basin.");
         Console.WriteLine("  3) 10-15 sn bekleyin. Kabloyu CIKARIN ve hemen 2 tusuna basin.");
         Console.WriteLine("  4) 10-15 sn bekleyin. Bir kez daha takip cikarin (1 ve 2).");
-        Console.WriteLine("  5) Sure bitince rapor dosyasi kaydedilir. (Not eklemek icin 3 tusu.)");
+        Console.WriteLine("  5) Kulakligi KAPATIN ve 4 tusuna basin; 10-15 sn sonra ACIN ve 5 tusuna basin. Bir kez daha tekrarlayin.");
+        Console.WriteLine("  6) Sure bitince rapor dosyasi kaydedilir. (Not eklemek icin 3 tusu.)");
         Console.WriteLine();
 
         // Windows cihaz olaylari (gizli pencere + kendi mesaj dongusu).
@@ -132,7 +134,8 @@ internal static class Program
           --seconds N   kayit suresi, 10-900 sn (varsayilan 180)
           --only ...    dinlenecek cihaz(lar), ornek 1038:2232 (varsayilan SteelSeries Arctis Nova 5 alicisi)
         Cihaza hicbir sey yazmaz. Fare/klavye koleksiyonlarini acmaz.
-        Calisirken: 1 = kablo takildi, 2 = kablo cikarildi, 3 = not isareti.
+        Calisirken: 1 = kablo takildi, 2 = kablo cikarildi, 3 = not,
+                    4 = kulaklik kapatildi, 5 = kulaklik acildi.
         """;
 
     // ------------------------------------------------------------------ zaman cizelgesi
@@ -164,6 +167,8 @@ internal static class Program
                     case '1': Log("ISARET", ">>> KABLO TAKILDI"); break;
                     case '2': Log("ISARET", ">>> KABLO CIKARILDI"); break;
                     case '3': Log("ISARET", ">>> NOT"); break;
+                    case '4': Log("ISARET", ">>> KULAKLIK KAPATILDI"); break;
+                    case '5': Log("ISARET", ">>> KULAKLIK ACILDI"); break;
                 }
             }
         }
@@ -179,11 +184,21 @@ internal static class Program
         // Yol seri numarasi icerebilir: yalnizca VID, PID ve arayuz numarasi alinir, yolun kendisi atilir.
         var m = IdPattern.Match(path);
         string id = m.Success ? $"{m.Groups[1].Value}:{m.Groups[2].Value}".ToUpperInvariant() : "";
+        string mi = m.Success && m.Groups[3].Success ? $" arayuz={m.Groups[3].Value.ToUpperInvariant()}" : "";
         if (m.Success && _filter.Contains(id))
         {
-            string mi = m.Groups[3].Success ? $" arayuz={m.Groups[3].Value.ToUpperInvariant()}" : "";
             Log("AYGIT", $"HID koleksiyonu {(arrived ? "GELDI" : "GITTI")}: {id}{mi}");
             if (arrived) _rescanAt = Clock.ElapsedMilliseconds + 600;   // yeni arayuzleri dinlemeye al
+        }
+        else if (m.Success && _filter.Any(f => f.StartsWith(id[..4], StringComparison.OrdinalIgnoreCase)))
+        {
+            // Ayni uretici, baska PID: kablo takinca beliren yardimci cihaz olabilir. Yalnizca VID:PID ve arayuz kaydedilir.
+            Log("AYGIT+", $"AYNI URETICI, baska cihaz {(arrived ? "GELDI" : "GITTI")}: {id}{mi}");
+            if (arrived)
+            {
+                Companions.TryAdd(id, 0);
+                _rescanAt = Clock.ElapsedMilliseconds + 600;
+            }
         }
         else Interlocked.Increment(ref _otherDeviceEvents);
     }
@@ -194,7 +209,7 @@ internal static class Program
     {
         foreach (var col in HidInventory.Scan())
         {
-            if (!_filter.Contains(col.HardwareId)) continue;
+            if (!_filter.Contains(col.HardwareId) && !Companions.ContainsKey(col.HardwareId)) continue;
             if (HidInventory.IsSystemReserved(col.UsagePage, col.Usage) || col.InputLen <= 0) continue;
             if (readers.Any(r => string.Equals(r.Reader.Path, col.Path, StringComparison.OrdinalIgnoreCase)) || HidPassiveReader.IsOpen(col.Path)) continue;
             if (readers.Count >= MaxHandles) break;
@@ -298,7 +313,7 @@ internal static class Program
     {
         var sb = new StringBuilder();
         sb.AppendLine("Ohm HID dinleme raporu");
-        sb.AppendLine($"Arac surumu: 1.0.0   Baslangic: {started:yyyy-MM-dd HH:mm:ss}   Sure: {seconds} sn   Windows: {Environment.OSVersion.Version}");
+        sb.AppendLine($"Arac surumu: 1.1.0   Baslangic: {started:yyyy-MM-dd HH:mm:ss}   Sure: {seconds} sn   Windows: {Environment.OSVersion.Version}");
         sb.AppendLine($"Hedef (VID:PID): {string.Join(", ", _filter)}");
         sb.AppendLine("Gizlilik: cihaza hicbir sey yazilmadi. Seri numarasi, cihaz yolu, bilgisayar adi ve kullanici adi kaydedilmedi.");
         sb.AppendLine("Zaman: +saniye = aracin baslamasindan beri; yanindaki saat yerel saattir (milisaniye).");

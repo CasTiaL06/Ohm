@@ -3,7 +3,7 @@
 namespace BatteryTray.Core;
 
 /// <summary>Aparelho que acabou de entrar, antes da leitura: o aviso mostra o nome com "Lendo...".</summary>
-public sealed record Arriving(string Key, string Name, DeviceKind Kind);
+public sealed record Arriving(string Key, string Name, DeviceKind Kind, string HardwareId = "");
 
 public sealed class RefreshResult
 {
@@ -175,7 +175,7 @@ public sealed class ReadingService : IDisposable
                         string key = DeviceKey(provider, first, container);
                         string name = _cache.Get(key)?.DisplayName is { Length: > 0 } dn ? dn
                             : Known.Name(first.Vid, first.Pid) ?? Pick(group.Select(c => c.Product)) ?? "Aparelho";
-                        plan.Add(new Arriving(key, name, Known.Kind(first.Vid, first.Pid)));
+                        plan.Add(new Arriving(key, name, Known.Kind(first.Vid, first.Pid), first.HardwareId));
                     }
                     catch (Exception ex) { Log.Error($"{provider.Name}.Describe", ex); }
                 }
@@ -213,7 +213,7 @@ public sealed class ReadingService : IDisposable
             // Sem provider (teclado, fone sem protocolo): entra como "sem suporte", para o aviso dizer que conectou.
             foreach (var group in fresh.Where(c => _registry.Resolve(c.Vid, c.Pid) is null).GroupBy(c => c.PhysicalKey, StringComparer.OrdinalIgnoreCase))
             {
-                if (Unsupported(group.Key, all.Where(c => string.Equals(c.PhysicalKey, group.Key, StringComparison.OrdinalIgnoreCase)).ToList()) is not { } entry) continue;
+                if (Unsupported(group.Key, all.Where(c => string.Equals(c.PhysicalKey, group.Key, StringComparison.OrdinalIgnoreCase)).ToList(), SupportedProductKeys(all)) is not { } entry) continue;
                 if (!replaced.ContainsKey(entry.Key)) replaced[entry.Key] = entry;
             }
             _lastCollections = all;
@@ -414,10 +414,11 @@ public sealed class ReadingService : IDisposable
 
         // 4) Desconhecidos: listados como "sem suporte", nunca somem, nunca
         //    mostram valor.
+        var supportedProducts = SupportedProductKeys(collections);
         foreach (var (id, group) in unsupportedGroups)
         {
             if (group[0].ContainerId is Guid container && claimedContainers.Contains(container)) continue;
-            if (Unsupported(id, group) is not { } entry || !seenKeys.Add(entry.Key)) continue;
+            if (Unsupported(id, group, supportedProducts) is not { } entry || !seenKeys.Add(entry.Key)) continue;
             entries.Add(entry);
         }
 
@@ -451,8 +452,15 @@ public sealed class ReadingService : IDisposable
     }
 
     /// <summary>Linha "sem suporte" de um VID:PID sem provider; null se um provider autonomo ja o lista (Logitech, Razer).</summary>
-    private DeviceEntry? Unsupported(string id, List<HidCollection> group)
+    /// <summary>Vendor + device-reported product string of every collection that belongs to a device with a provider.</summary>
+    private HashSet<string> SupportedProductKeys(IEnumerable<HidCollection> collections) =>
+        collections.Where(c => !string.IsNullOrWhiteSpace(c.Product) &&
+                (_registry.Resolve(c.Vid, c.Pid) is not null || _registry.StandaloneProviders.Any(p => p.Handles(c.Vid, c.Pid))))
+            .Select(c => CompanionRule.Key(c.Vid, c.Product)).ToHashSet();
+
+    private DeviceEntry? Unsupported(string id, List<HidCollection> group, ISet<string>? supportedProducts = null)
     {
+        if (supportedProducts is not null && CompanionRule.IsCompanion(group.Select(c => (c.Vid, (string?)c.Product)), supportedProducts)) return null;
         var first = group[0];
         if (group.Any(c => _registry.Resolve(c.Vid, c.Pid) is not null ||
             _registry.StandaloneProviders.Any(p => p.Handles(c.Vid, c.Pid)))) return null;
@@ -660,6 +668,10 @@ public sealed class ReadingService : IDisposable
     /// Between full reads, applies the charging state a device announced on its own (cable plugged/unplugged) to its
     /// fresh reading. A new entry is built, so the change detection that compares old and new still sees the change.
     /// </summary>
+    /// <summary>True when these hardware ids belong to the vendor of a device that announced a cable event a moment ago: the HID change is the cable, not a connection.</summary>
+    public bool IsCableSideEffect(string? hardwareIds) =>
+        CableWindow.IsSideEffect(_registry.StandaloneProviders.OfType<IChargeEventSource>().Select(s => (s.VendorId, s.LastAnnouncementUtc)), hardwareIds, DateTime.UtcNow);
+
     private void ApplyChargeEvents(List<DeviceEntry> devices)
     {
         var sources = _registry.StandaloneProviders.OfType<IChargeEventSource>().Where(s => s.IsListening).ToList();

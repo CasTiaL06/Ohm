@@ -1,12 +1,17 @@
-OHM HID DINLEME ARACI
-=====================
+OHM HID DINLEME ARACI (surum 1.1.0)
+===================================
 Yalnizca dinler; cihaza hicbir sey gondermez. Kurulum gerektirmez.
+Ohm'u kapatin (tepsi simgesi > Cikis): Ohm yenileme yaparsa cihaza soru gonderir ve kaydi karistirir.
 
-1) OhmHidWatch.exe dosyasina cift tiklayin. (Windows SmartScreen uyarirsa: "Daha fazla bilgi" > "Yine de calistir".)
+1) OhmHidWatch.exe dosyasina cift tiklayin. (SmartScreen uyarirsa: "Daha fazla bilgi" > "Yine de calistir".)
 2) Kulaklik acik ve USB alici takili olsun. Arac kendiliginden dinlemeye baslar (180 sn).
-3) Sarj kablosunu TAKIN ve hemen klavyede 1 tusuna basin.
-4) 10-15 sn bekleyin. Kabloyu CIKARIN ve hemen 2 tusuna basin.
-5) 10-15 sn bekleyin. Bir kez daha takip cikarin (1 ve 2).
-6) Sure bitince "Ohm-HidWatch-....txt" dosyasi aracin yanina (olmazsa Masaustune) kaydedilir. Dosyayi gonderin.
+3) Sarj kablosunu TAKIN ve hemen klavyede 1 tusuna basin. 10-15 sn bekleyin.
+4) Kabloyu CIKARIN ve hemen 2 tusuna basin. 10-15 sn bekleyin.
+5) Kulakligi KAPATIN (guc dugmesi) ve hemen 4 tusuna basin. 10-15 sn bekleyin.
+6) Kulakligi ACIN ve hemen 5 tusuna basin. 15 sn bekleyin.
+7) Gerekirse 3-6. adimlari bir kez daha tekrarlayin. Sure yetmezse:  OhmHidWatch.exe --seconds 300
+8) Sure bitince "Ohm-HidWatch-....txt" dosyasi aracin yanina (olmazsa Masaustune) kaydedilir. Dosyayi gonderin.
 
-Baska cihaz icin: komut satirindan  OhmHidWatch.exe --only VID:PID --seconds 300
+Raporda "AYGIT+" satirlari, kablo takinca beliren ayni uretici (ayni VID) baska cihazi gosterir
+(yalnizca VID:PID ve arayuz numarasi; seri numarasi ve yol kaydedilmez).
+Baska cihaz icin:  OhmHidWatch.exe --only VID:PID

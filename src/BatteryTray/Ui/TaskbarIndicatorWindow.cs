@@ -35,7 +35,7 @@ internal sealed class TaskbarIndicatorWindow : Window
     private readonly DispatcherTimer _settle = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(TaskbarRaisePolicy.SettleOffsetsMs[0]) };
     private readonly TaskbarRaisePolicy _raise = new();
     private int _settleStep;
-    private bool _inTransition;
+    private bool _inTransition, _fullscreenHidden;
     // Event-driven scans: a foreground change (app opened/closed/switched) starts a short burst of scans, and a
     // pending side change is confirmed every ~200 ms. No scan runs faster than that and none runs when nothing happens.
     private const int FirstScanDelayMs = 120, BurstGapMs = 150, ConfirmGapMs = 200, BurstScans = 3, MaxConfirmScans = 6, ProbeFrames = 8;
@@ -255,6 +255,20 @@ internal sealed class TaskbarIndicatorWindow : Window
         var cached = _layout;
         var bar = cached is { Shell: var simulated, Bar: var simulatedBar } && simulated == IntPtr.Zero
             ? (IntPtr.Zero, simulatedBar) : ReadBar();
+        // Fullscreen first: a fullscreen app hides the taskbar, so ReadBar() is then null and the early return below would
+        // keep the strip on top of the video or game. The check is by geometry (see FullscreenRule), not by program.
+        bool simulatedShell = cached is { Shell: var simulatedHandle } && simulatedHandle == IntPtr.Zero;
+        if (!simulatedShell && _options?.HideInFullscreen == true && Native.ForegroundIsFullscreen(this))
+        {
+            _fullscreenHidden = true;
+            HideWithReason("a fullscreen window covers the monitor");
+            return;
+        }
+        if (_fullscreenHidden)
+        {
+            _fullscreenHidden = false;
+            if (DiagOn) Log.Write("Taskbar fullscreen ended; the strip may return once the taskbar is back and its layout is valid.");
+        }
         if (bar is not { } current)
         {
             if (!_shellUnavailable) Log.Write("Taskbar shell temporarily unavailable; keeping the window state.");
@@ -267,11 +281,6 @@ internal sealed class TaskbarIndicatorWindow : Window
             RequestScanSoon(100);
         }
         _shellUnavailable = false;
-        if (current.Item1 != IntPtr.Zero && _options?.HideInFullscreen == true && Native.ForegroundIsFullscreen(this))
-        {
-            HideWithReason("fullscreen hiding enabled");
-            return;
-        }
 
         // No layout verified for this exact taskbar yet (first start, resolution/DPI change,
         // Explorer restart): never guess. Stay hidden, or leave an already visible strip alone
@@ -493,6 +502,7 @@ internal sealed class TaskbarIndicatorWindow : Window
     private void RaiseIfBehindNow()
     {
         if (_hwnd == IntPtr.Zero || !IsVisible || _layout is not { } layout) return;
+        if (_options?.HideInFullscreen == true && Native.ForegroundIsFullscreen(this)) return;   // never raise over a fullscreen window
         var foreground = Native.ForegroundIdentity();
         if (Native.IsTaskbarShellTransition(foreground.Class)) return;
         var health = Native.TaskbarWindowHealth(_hwnd, layout.Shell);

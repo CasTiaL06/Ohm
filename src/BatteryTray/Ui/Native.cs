@@ -435,8 +435,8 @@ internal static class Native
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         if (!GetMonitorInfo(monitor, ref info)) return false;
 
-        return r.Left <= info.Monitor.Left && r.Top <= info.Monitor.Top
-            && r.Right >= info.Monitor.Right && r.Bottom >= info.Monitor.Bottom;
+        return Core.FullscreenRule.Covers(r.Left, r.Top, r.Right, r.Bottom,
+            info.Monitor.Left, info.Monitor.Top, info.Monitor.Right, info.Monitor.Bottom);
     }
 
     [DllImport("shell32.dll")]

@@ -3,6 +3,32 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 The version number lives only in `Directory.Build.props`. A release tag `vX.Y.Z` must match it and have a section here.
 
+## [0.2.4] - unreleased
+
+Fullscreen visibility, duplicate rows, charge state vs. old percentage. Not yet verified on Windows.
+
+### Fixed
+- Strip over fullscreen video/games: when a fullscreen app hides the taskbar, the taskbar window is unavailable and `Place()` returned early ("shell temporarily unavailable") before it ever checked for fullscreen, so the strip stayed on top. The fullscreen check now comes first, and the fast z-order raise never runs over a fullscreen window (it used to raise first and hide a moment later, a flash on entering fullscreen). "Hide in fullscreen" is now on by default; a saved choice is kept (a profile that saved "off" must switch it on once). Detection is by geometry only (the foreground window covers its whole monitor, per monitor), never by program name. Enter/exit without a foreground change is noticed by the existing 2 s check.
+- Duplicate row: an unsupported HID device whose every collection has the same vendor and the same device-reported product string as a supported device is another interface of that product (the extra device that appears with the cable) and is not listed again. Two physical devices of a supported model are both supported rows and are never merged. Its wrong mouse icon disappears with it; unsupported devices on their own are classified as before.
+- The charging state of a device that announced it itself is no longer discarded because the percentage is older than 15 minutes, and the charging animation does not stop merely because 15 minutes passed: the percentage keeps its own age (shown as old), the announced charging state is trusted until the next announcement or read, at most 12 hours.
+
+### Not done (needs your approval or data)
+- The percentage still only updates on a read (start, login, Refresh, device arrival). Updating it while charging needs either a captured unsolicited report (capture 15 minutes while charging with OhmHidWatch `--seconds 900`) or an active read; the proposal is in the delivery note.
+- Startup delay: no measurement exists yet; nothing was changed.
+
+## [0.2.3] - unreleased
+
+Wrong connect/disconnect notices after plugging the charging cable. Not yet verified on Windows.
+
+### Fixed
+- Plugging or unplugging the charging cable of the Arctis Nova 5 produced "Connected - no battery data" and "Disconnected". In the capture, Windows reported HID changes 0.5-1.2 s after the headset's own cable announcement, and Ohm read each HID arrival/removal as a device connecting or disconnecting. Such a change within 8 s after a device's own cable announcement, for the same USB vendor, is now treated as a side effect of the cable: no connect/reading/disconnect notice. The rule uses timing and vendor only (not a device list, not a product id), works for any provider that implements `IChargeEventSource`, and keeps real connections: other vendors, or anything more than 8 s after a cable event, still notify as before. Charging state and the connection state are independent.
+
+### Changed
+- OhmHidWatch 1.1.0: marks 4/5 for "headset off/on", and it records, with VID:PID and interface only, devices of the same vendor that show up while it runs (the helper device that appears when the cable is plugged) and listens to them too.
+
+### Not done (needs data first)
+- Turning the headset off and on does not update the battery by itself. The dongle stays plugged in, so Windows reports nothing, and no passive report for this has been captured yet. Capture it with OhmHidWatch 1.1.0 (keys 4/5) before any automatic read is added.
+
 ## [0.2.2] - unreleased
 
 Cable plug/unplug of the SteelSeries Arctis Nova 5 is noticed on its own. Not yet verified on Windows with the finished app.

@@ -48,6 +48,12 @@ public sealed class BatteryReading
     internal bool ConfirmedCharging { get; init; }
     internal bool ChargingStateKnown { get; init; }
     internal bool InvalidReportedPercent { get; init; }
+
+    /// <summary>
+    /// When the device itself announced the charging state (cable plugged/unplugged). The percentage keeps its own age in
+    /// <see cref="ObservedUtc"/>; this one only says how long the charging state can be trusted.
+    /// </summary>
+    internal DateTime? ChargeAnnouncedUtc { get; init; }
     public bool IsCharging => Status == ReadingStatus.Charging ||
         (Status == ReadingStatus.Ok && Percent is < 100 && !string.IsNullOrEmpty(ChargeText));
 
@@ -55,10 +61,11 @@ public sealed class BatteryReading
     public string? Origin { get; init; }
 
     public static BatteryReading Percentage(int percent, string? detail = null, DateTime? observedUtc = null,
-        string? chargeText = null, string? origin = null, bool? confirmedCharging = null, bool? chargingStateKnown = null) =>
+        string? chargeText = null, string? origin = null, bool? confirmedCharging = null, bool? chargingStateKnown = null,
+        DateTime? chargeAnnouncedUtc = null) =>
         new() { Status = ReadingStatus.Ok, Percent = Math.Clamp(percent, 0, 100), Detail = detail,
             ObservedUtc = observedUtc, ChargeText = chargeText, Origin = origin,
-            InvalidReportedPercent = percent is < 0 or > 100,
+            InvalidReportedPercent = percent is < 0 or > 100, ChargeAnnouncedUtc = chargeAnnouncedUtc,
             ChargingStateKnown = chargingStateKnown ?? confirmedCharging.HasValue,
             ConfirmedCharging = confirmedCharging ?? (chargeText is not null && chargeText == L.T("carregando", "charging")) };
 

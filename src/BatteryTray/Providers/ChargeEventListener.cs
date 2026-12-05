@@ -15,6 +15,7 @@ internal sealed class ChargeEventListener
     private HidPassiveReader? _reader;
     private bool? _charging;
     private DateTime _sinceUtc;
+    private DateTime? _lastHeardUtc;
 
     public ChargeEventListener(Func<HidCollection, bool> pick, Func<byte[], bool?> parse)
     {
@@ -27,6 +28,12 @@ internal sealed class ChargeEventListener
     public bool IsListening
     {
         get { lock (_gate) return _reader is { DeviceLost: false }; }
+    }
+
+    /// <summary>When the last recognised announcement arrived; unlike <see cref="Latest"/> it survives a lost device.</summary>
+    public DateTime? LastHeardUtc
+    {
+        get { lock (_gate) return _lastHeardUtc; }
     }
 
     public ChargeEvent? Latest
@@ -87,6 +94,7 @@ internal sealed class ChargeEventListener
             if (_charging == charging) return;
             _charging = charging;
             _sinceUtc = DateTime.UtcNow;
+            _lastHeardUtc = _sinceUtc;
         }
         Changed?.Invoke();
     }

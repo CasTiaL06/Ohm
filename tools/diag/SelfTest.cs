@@ -546,9 +546,8 @@ internal static partial class SelfTest
             cgOnPlug is { Percent: 84, ConfirmedCharging: true, ChargingStateKnown: true } && !string.IsNullOrEmpty(cgOnPlug.ChargeText)
             && cgOnUnplug is { Percent: 84, ConfirmedCharging: false, ChargingStateKnown: true } && string.IsNullOrEmpty(cgOnUnplug.ChargeText)
             && cgRead.ConfirmedCharging == false);
-        Check("an announcement never changes what it should not: newer real read, stale percentage, same state, no percentage, applied twice",
+        Check("an announcement never changes what it should not: newer real read, same state, no percentage, applied twice",
             ChargeOverlay.Apply(cgRead, new ChargeEvent(true, cgNow.AddMinutes(-3)), cgNow) is null
-            && ChargeOverlay.Apply(BatteryReading.Percentage(84, observedUtc: cgNow.AddMinutes(-20), confirmedCharging: false), new ChargeEvent(true, cgNow), cgNow) is null
             && ChargeOverlay.Apply(cgRead, new ChargeEvent(false, cgNow), cgNow) is null
             && ChargeOverlay.Apply(BatteryReading.Coarse("FULL"), new ChargeEvent(true, cgNow), cgNow) is null
             && ChargeOverlay.Apply(BatteryReading.NoData("x"), new ChargeEvent(true, cgNow), cgNow) is null
@@ -562,6 +561,57 @@ internal static partial class SelfTest
         Check("the charge announcement is limited to the verified Nova 5 dongle and only that row",
             new SteelSeriesProvider().Latest("steelseries:2232") is null && new SteelSeriesProvider().Latest("steelseries:2253") is null
             && !new SteelSeriesProvider().IsListening);
+        var cbNow = DateTime.UtcNow;
+        var cbSources = new (ushort, DateTime?)[] { (0x1038, cbNow.AddSeconds(-1)) };
+        Check("HID changes right after a device's own cable announcement are the cable, not a connection (same vendor, any other device id)",
+            CableWindow.IsSideEffect(cbSources, "1038:2232", cbNow) && CableWindow.IsSideEffect(cbSources, "1038:2253", cbNow)
+            && CableWindow.IsSideEffect(cbSources, "046D:C547, 1038:FFFF", cbNow));
+        Check("a real connection is kept: other vendor, no announcement, announcement too old or in the future, empty ids",
+            !CableWindow.IsSideEffect(cbSources, "046D:C547", cbNow)
+            && !CableWindow.IsSideEffect(new (ushort, DateTime?)[] { (0x1038, null) }, "1038:2232", cbNow)
+            && !CableWindow.IsSideEffect(new (ushort, DateTime?)[] { (0x1038, cbNow.AddSeconds(-9)) }, "1038:2232", cbNow)
+            && !CableWindow.IsSideEffect(new (ushort, DateTime?)[] { (0x1038, cbNow.AddSeconds(5)) }, "1038:2232", cbNow)
+            && !CableWindow.IsSideEffect(cbSources, "", cbNow) && !CableWindow.IsSideEffect(cbSources, null, cbNow)
+            && !CableWindow.IsSideEffect(cbSources, "not-an-id, :", cbNow) && !CableWindow.IsSideEffect([], "1038:2232", cbNow));
+        Check("repeated cable events from several sources of different vendors only cover their own vendor",
+            CableWindow.IsSideEffect(new (ushort, DateTime?)[] { (0x1038, cbNow.AddSeconds(-20)), (0x046D, cbNow.AddSeconds(-2)) }, "046D:C547", cbNow)
+            && !CableWindow.IsSideEffect(new (ushort, DateTime?)[] { (0x1038, cbNow.AddSeconds(-20)), (0x046D, cbNow.AddSeconds(-2)) }, "1038:2232", cbNow));
+        var cbListener = new ChargeEventListener(_ => true, SteelSeriesProvider.Nova5ChargeEvent);
+        cbListener.Feed(cgPlug);
+        var cbHeard = cbListener.LastHeardUtc;
+        cbListener.Stop();
+        Check("the announcement time survives a stopped or lost listener (so late Windows events are still explained), while the state does not",
+            cbHeard is not null && cbListener.LastHeardUtc == cbHeard && cbListener.Latest is null);
+        Check("the Nova 5 provider exposes its vendor and no announcement before one was heard",
+            new SteelSeriesProvider() is { VendorId: 0x1038, LastAnnouncementUtc: null });
+        Check("fullscreen = the foreground window covers its whole monitor: video, browser F11, borderless, 4:3 game; not a maximised or smaller window, not another monitor",
+            FullscreenRule.Covers(0, 0, 1920, 1080, 0, 0, 1920, 1080) && FullscreenRule.Covers(-8, -8, 1928, 1088, 0, 0, 1920, 1080)
+            && FullscreenRule.Covers(0, 0, 1280, 960, 0, 0, 1280, 960) && FullscreenRule.Covers(1920, 0, 3840, 1080, 1920, 0, 3840, 1080)
+            && !FullscreenRule.Covers(-8, -8, 1928, 1040, 0, 0, 1920, 1080) && !FullscreenRule.Covers(0, 0, 1280, 960, 0, 0, 1920, 1080)
+            && !FullscreenRule.Covers(0, 0, 1920, 1080, 1920, 0, 3840, 1080) && !FullscreenRule.Covers(0, 0, 0, 0, 0, 0, 0, 0));
+        var cpSupported = new HashSet<string> { CompanionRule.Key(0x1038, "SteelSeries Arctis Nova 5") };
+        Check("another interface of a supported product (same vendor, same device-reported product string) is not listed again; unknown products, other vendors and missing strings are",
+            CompanionRule.IsCompanion(new (ushort, string?)[] { (0x1038, "SteelSeries Arctis Nova 5"), (0x1038, " steelseries arctis nova 5 ") }, cpSupported)
+            && !CompanionRule.IsCompanion(new (ushort, string?)[] { (0x1038, "SteelSeries Arctis Nova 5"), (0x1038, "Other") }, cpSupported)
+            && !CompanionRule.IsCompanion(new (ushort, string?)[] { (0x046D, "SteelSeries Arctis Nova 5") }, cpSupported)
+            && !CompanionRule.IsCompanion(new (ushort, string?)[] { (0x1038, null) }, cpSupported)
+            && !CompanionRule.IsCompanion(new (ushort, string?)[] { (0x1038, "") }, cpSupported)
+            && !CompanionRule.IsCompanion(new (ushort, string?)[0], cpSupported) && !CompanionRule.IsCompanion(new (ushort, string?)[] { (0x1038, "Mouse X") }, new HashSet<string>()));
+        var fzNow = DateTime.UtcNow;
+        var fzOld = BatteryReading.Percentage(60, observedUtc: fzNow.AddMinutes(-40), confirmedCharging: false);
+        var fzPlugged = ChargeOverlay.Apply(fzOld, new ChargeEvent(true, fzNow.AddSeconds(-5)), fzNow);
+        Check("a charging announcement counts even when the percentage is 40 minutes old; the percentage keeps its age and is still shown as old",
+            fzPlugged is { Percent: 60, ConfirmedCharging: true } && fzPlugged.EffectiveObservedUtc == fzOld.EffectiveObservedUtc
+            && fzNow - fzPlugged.EffectiveObservedUtc > PanelView.StaleAfter && ChargeFreshness.IsCurrent(fzPlugged, fzNow) && !ChargeFreshness.IsCurrent(fzOld, fzNow));
+        var fzRow = PanelView.Row(new DeviceEntry { Key = "k", DisplayName = "Headset", Reading = fzPlugged!, IsConnected = true, Kind = DeviceKind.Headset }, 20, fzNow);
+        var fzOldRow = PanelView.Row(new DeviceEntry { Key = "k", DisplayName = "Headset", Reading = fzOld, IsConnected = true, Kind = DeviceKind.Headset }, 20, fzNow);
+        Check("the panel row keeps charging while the percentage is old, marked stale; an old reading with no announcement does not charge",
+            fzRow is { IsCharging: true, IsStale: true } && fzOldRow is { IsCharging: false });
+        var fzUnplugged = ChargeOverlay.Apply(fzPlugged!, new ChargeEvent(false, fzNow), fzNow);
+        Check("an unplug announced long after the plug stops charging (the old 15-minute guard dropped it); an announcement expires after 12 h; a newer manual read wins",
+            fzUnplugged is { ConfirmedCharging: false } && fzUnplugged.EffectiveObservedUtc == fzOld.EffectiveObservedUtc
+            && ChargeFreshness.Announced(fzPlugged!, fzNow.AddHours(11)) && !ChargeFreshness.Announced(fzPlugged!, fzNow.AddHours(13))
+            && ChargeOverlay.Apply(BatteryReading.Percentage(67, observedUtc: fzNow, confirmedCharging: true), new ChargeEvent(false, fzNow.AddSeconds(-5)), fzNow) is null);
         Check("a UI Automation scan survives the helper-process JSON round trip and failures are never valid layouts",
             tbScan is { IsValid: true, Anchor: 1700, Source: "tray window" } &&
             tbScan.Rectangles().SequenceEqual([weather, crowdedRight]) &&
@@ -608,8 +658,10 @@ internal static partial class SelfTest
                 TaskbarPlacement.Measure(taskbar, 1700, [weather], (int)(160 * scale), (int)(18 * scale),
                     (int)Math.Ceiling(4 * scale)) is { Right: { } tbPosition } &&
                 tbPosition.Right == 1700 - (int)Math.Ceiling(4 * scale)));
-        Check("taskbar fullscreen hiding and side preference round-trip with opt-in defaults",
-            !taskbarOptions.HideInFullscreen &&
+        Check("taskbar fullscreen hiding is on by default and the side preference and a saved choice round-trip",
+            taskbarOptions.HideInFullscreen &&
+            !Settings.ImportBackup(new Settings { TaskbarIndicator = new() { Enabled = true, HideInFullscreen = false } }.ExportBackup()).TaskbarIndicator.HideInFullscreen &&
+            System.Text.Json.JsonSerializer.Deserialize<Settings>("""{"taskbarIndicator":{}}""")!.TaskbarIndicator.HideInFullscreen &&
             Settings.ImportBackup(new Settings { TaskbarIndicator = new() { Enabled = true, Placement = "left", HideInFullscreen = true } }.ExportBackup())
                 .TaskbarIndicator is { Enabled: true, Placement: "left", HideInFullscreen: true });
         Check("the taskbar indicator requires opt-in even when legacy settings enabled the overlay",
