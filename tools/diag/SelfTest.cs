@@ -612,6 +612,31 @@ internal static partial class SelfTest
             fzUnplugged is { ConfirmedCharging: false } && fzUnplugged.EffectiveObservedUtc == fzOld.EffectiveObservedUtc
             && ChargeFreshness.Announced(fzPlugged!, fzNow.AddHours(11)) && !ChargeFreshness.Announced(fzPlugged!, fzNow.AddHours(13))
             && ChargeOverlay.Apply(BatteryReading.Percentage(67, observedUtc: fzNow, confirmedCharging: true), new ChargeEvent(false, fzNow.AddSeconds(-5)), fzNow) is null);
+        var cpKeys = CompanionRule.SupportedKeys(
+            new (ushort, ushort, string?)[] { (0x1038, 0x2232, "SteelSeries Arctis Nova 5"), (0x046D, 0xC548, "USB Receiver"), (0x1038, 0x9999, "SteelSeries Arctis Nova 5") },
+            (v, p) => (v == 0x1038 && p == 0x2232) || (v == 0x046D && p == 0xC548), new[] { "SteelSeries Arctis Nova 5", "Logitech G Pro" });
+        Check("only a product string equal to a supported device's own model name makes a companion; a generic string such as 'USB Receiver' never hides another device",
+            cpKeys.Count == 1 && cpKeys.Contains(CompanionRule.Key(0x1038, "SteelSeries Arctis Nova 5"))
+            && !CompanionRule.IsCompanion(new (ushort, string?)[] { (0x046D, "USB Receiver") }, cpKeys)
+            && !CompanionRule.IsCompanion(new (ushort, string?)[] { (0x1038, "SteelSeries Arctis Nova 5X") }, cpKeys));
+        var rcCollection = new HidCollection { Path = "rc-1", Vid = 0x1038, Pid = 0x2232, UsagePage = 0xFF00, Usage = 0x01, InputLen = 65 };
+        var rcMouse = new HidCollection { Path = "rc-m", Vid = 0x1038, Pid = 0x2232, UsagePage = 0x01, Usage = 0x02, InputLen = 8 };
+        var rcSources = new List<ChargeFakeSource>();
+        var rcListener = new ChargeEventListener(c => c.Pid == 0x2232, SteelSeriesProvider.Nova5ChargeEvent,
+            (_, feed) => { var source = new ChargeFakeSource(feed); rcSources.Add(source); return source; }, _ => false);
+        rcListener.Ensure(new[] { rcMouse });
+        bool rcNoMouse = rcSources.Count == 0 && !rcListener.IsListening;
+        rcListener.Ensure(new[] { rcCollection }); rcListener.Ensure(new[] { rcCollection });
+        rcSources[0].Feed(cgPlug);
+        bool rcFirst = rcSources.Count == 1 && rcListener.IsListening && rcListener.Latest is { Charging: true };
+        rcSources[0].DeviceLost = true;
+        bool rcLost = !rcListener.IsListening;
+        var rcHeard = rcListener.LastHeardUtc;
+        rcListener.Ensure(new[] { rcCollection });
+        bool rcReopened = rcSources.Count == 2 && rcSources[0].Disposed && rcListener.IsListening && rcListener.Latest is null && rcListener.LastHeardUtc == rcHeard;
+        rcSources[1].Feed(cgUnplug);
+        Check("passive charge listener after a reconnect: ignores mouse/keyboard collections, opens once, notices a lost device, opens again, forgets the old state, then follows the new announcements",
+            rcNoMouse && rcFirst && rcLost && rcReopened && rcListener.Latest is { Charging: false });
         Check("a UI Automation scan survives the helper-process JSON round trip and failures are never valid layouts",
             tbScan is { IsValid: true, Anchor: 1700, Source: "tray window" } &&
             tbScan.Rectangles().SequenceEqual([weather, crowdedRight]) &&
@@ -1628,6 +1653,16 @@ internal static partial class SelfTest
     }
 
     /// <summary>L.T cujo ingles nao leva os mesmos buracos {..} do portugues (um numero ou nome sumiria numa das linguas).</summary>
+    private sealed class ChargeFakeSource : IReportSource
+    {
+        private readonly Action<byte[]> _onReport;
+        public ChargeFakeSource(Action<byte[]> onReport) => _onReport = onReport;
+        public bool DeviceLost { get; set; }
+        public bool Disposed { get; private set; }
+        public void Feed(byte[] report) => _onReport(report);
+        public void Dispose() => Disposed = true;
+    }
+
     private static List<string>? TranslationMismatches()
     {
         var pair = new System.Text.RegularExpressions.Regex(@"L\.T\((\$?)""((?:[^""\\]|\\.)*)"",\s*(\$?)""((?:[^""\\]|\\.)*)""\)");

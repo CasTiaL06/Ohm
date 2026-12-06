@@ -8,6 +8,21 @@
 /// </summary>
 internal static class CompanionRule
 {
+    /// <summary>
+    /// Keys of the collections that may make a companion: they belong to a device with a provider AND their
+    /// device-reported product string equals the model name of a supported row. A generic string shared by different
+    /// models ("USB Receiver") is never equal to a model name, so it can never hide an unrelated unsupported device.
+    /// </summary>
+    public static HashSet<string> SupportedKeys(IEnumerable<(ushort Vendor, ushort Product, string? Name)> collections,
+        Func<ushort, ushort, bool> hasProvider, IEnumerable<string> supportedNames)
+    {
+        var names = new HashSet<string>(supportedNames.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()), StringComparer.OrdinalIgnoreCase);
+        var keys = new HashSet<string>();
+        foreach (var (vendor, pid, name) in collections)
+            if (!string.IsNullOrWhiteSpace(name) && names.Contains(name.Trim()) && hasProvider(vendor, pid)) keys.Add(Key(vendor, name));
+        return keys;
+    }
+
     public static string Key(ushort vendor, string product) => $"{vendor:X4}|{product.Trim().ToLowerInvariant()}";
 
     public static bool IsCompanion(IEnumerable<(ushort Vendor, string? Product)> group, ISet<string> supported)

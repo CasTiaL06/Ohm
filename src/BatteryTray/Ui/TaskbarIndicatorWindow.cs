@@ -36,6 +36,9 @@ internal sealed class TaskbarIndicatorWindow : Window
     private readonly TaskbarRaisePolicy _raise = new();
     private int _settleStep;
     private bool _inTransition, _fullscreenHidden;
+    private IntPtr[] _shellHooks = [];
+    private IntPtr _hookedShell;
+    private Native.WinEventProc? _shellProc;
     // Event-driven scans: a foreground change (app opened/closed/switched) starts a short burst of scans, and a
     // pending side change is confirmed every ~200 ms. No scan runs faster than that and none runs when nothing happens.
     private const int FirstScanDelayMs = 120, BurstGapMs = 150, ConfirmGapMs = 200, BurstScans = 3, MaxConfirmScans = 6, ProbeFrames = 8;
@@ -91,6 +94,8 @@ internal sealed class TaskbarIndicatorWindow : Window
             _settle.Stop();
             _scanSoon.Stop();
             StopFrameProbe();
+            foreach (var hook in _shellHooks) Native.Unhook(hook);
+            _shellHooks = [];
             Native.Unhook(_foregroundHook);
             _foregroundHook = IntPtr.Zero;
             _lifetime.Cancel();
@@ -281,6 +286,7 @@ internal sealed class TaskbarIndicatorWindow : Window
             RequestScanSoon(100);
         }
         _shellUnavailable = false;
+        EnsureShellHooks(current.Item1);
 
         // No layout verified for this exact taskbar yet (first start, resolution/DPI change,
         // Explorer restart): never guess. Stay hidden, or leave an already visible strip alone
@@ -512,6 +518,36 @@ internal sealed class TaskbarIndicatorWindow : Window
         int error = Native.RaiseTaskbarWindow(_hwnd);
         if (DiagOn)
             LogHealth("fast raise", $"taskbar was above the strip at the foreground event; setWindowPos=z-order only, error={error}, foreground class={foreground.Class}.", everyCall: true);
+    }
+
+    /// <summary>
+    /// Fullscreen enter/exit usually changes no foreground window, but it hides/shows the taskbar. Listening to that
+    /// (show/hide/cloak of the taskbar window only) makes the strip react at once instead of at the next 2 s look.
+    /// Re-installed when Explorer restarts (new taskbar window). The 2 s look stays as the safety net.
+    /// </summary>
+    private void EnsureShellHooks(IntPtr shell)
+    {
+        if (shell == IntPtr.Zero || shell == _hookedShell) return;
+        foreach (var hook in _shellHooks) Native.Unhook(hook);
+        _shellProc = OnTaskbarVisibility;
+        _shellHooks = Native.HookWindowVisibility(shell, _shellProc);
+        _hookedShell = shell;
+    }
+
+    private void OnTaskbarVisibility(IntPtr hook, uint eventId, IntPtr hwnd, int objectId, int childId, uint thread, uint time)
+    {
+        try
+        {
+            if (_closed || objectId != 0 || hwnd != _hookedShell) return;
+            if (DiagOn) Log.Write($"Taskbar window visibility event 0x{eventId:X}; checking the fullscreen state now.");
+            Place();
+            StartFrameProbe();   // a fullscreen window that is just leaving may still cover the monitor for a frame or two
+            _settleStep = 0;
+            _settle.Stop();
+            _settle.Interval = TimeSpan.FromMilliseconds(TaskbarRaisePolicy.SettleOffsetsMs[0]);
+            _settle.Start();
+        }
+        catch (Exception ex) { LogHealth("shell hook", $"{ex.GetType().Name}: {ex.Message}", critical: true); }
     }
 
     private void RequestScanSoon(int ms)

@@ -3,6 +3,22 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 The version number lives only in `Directory.Build.props`. A release tag `vX.Y.Z` must match it and have a section here.
 
+## [0.2.5] - unreleased
+
+Charge detection after a reconnect, event-driven fullscreen, safer duplicate rule. Not yet verified on Windows.
+
+### Fixed
+- Automatic charge detection could stop after the USB receiver was unplugged and plugged back: the passive listener lost its handle and was only re-opened by a full refresh, while a device coming back runs the arrival read, not a full refresh. The arrival read now makes sure the charge listeners are open (idempotent, same "listening" setting). The listener can now be tested with a fake source: ignores mouse/keyboard collections, opens once, notices a lost device, opens again.
+- Fullscreen enter/exit waited for the 2 s look when no foreground window changed (YouTube/X fullscreen). The strip now listens to the taskbar window's own show/hide and cloak/uncloak events (limited to Explorer's taskbar thread, a few events per fullscreen change) and checks at once, with the frame checks and the 150/400/1000 ms follow-ups covering a window that is still leaving fullscreen. The 2 s look stays as a safety net. Not verified that Windows hides the taskbar through these events in every fullscreen case.
+- Duplicate-row rule made stricter: a product string only counts when it equals the model name of a supported row, so a generic string shared by different models (such as "USB Receiver") can never hide another device.
+
+### Looked at, nothing to change
+- Tray icon: icons are cached and only reassigned when they differ; no redundant creation was found. The brief flicker near the tray is the taskbar being raised over the strip, not the icon.
+- v0.2.3 pieces (cable side-effect rule, HidWatch 1.1) are present in v0.2.4.
+
+### Not done (needs your approval or data)
+- Percentage during charging and headset off/on: see the delivery note (passive options first; no new active read added).
+
 ## [0.2.4] - unreleased
 
 Fullscreen visibility, duplicate rows, charge state vs. old percentage. Not yet verified on Windows.

@@ -7,20 +7,45 @@ namespace BatteryTray.Providers;
 /// One passive handle on the collection where a device announces charging by itself. Reuses HidPassiveReader (read only,
 /// refuses mouse/keyboard collections). The parser says "charging", "not charging" or null (not understood: ignored).
 /// </summary>
+internal interface IReportSource : IDisposable
+{
+    bool DeviceLost { get; }
+}
+
+/// <summary>The real thing: a read-only HidPassiveReader.</summary>
+internal sealed class PassiveReaderSource : IReportSource
+{
+    private readonly HidPassiveReader _reader;
+
+    private PassiveReaderSource(HidPassiveReader reader) => _reader = reader;
+
+    public bool DeviceLost => _reader.DeviceLost;
+
+    public void Dispose() => _reader.Dispose();
+
+    public static IReportSource? Open(HidCollection collection, Action<byte[]> onReport) =>
+        HidPassiveReader.Open(collection, onReport) is { } reader ? new PassiveReaderSource(reader) : null;
+}
+
 internal sealed class ChargeEventListener
 {
     private readonly Func<HidCollection, bool> _pick;
     private readonly Func<byte[], bool?> _parse;
+    private readonly Func<HidCollection, Action<byte[]>, IReportSource?> _open;
+    private readonly Func<string, bool> _isOpen;
     private readonly object _gate = new();
-    private HidPassiveReader? _reader;
+    private IReportSource? _reader;
     private bool? _charging;
     private DateTime _sinceUtc;
     private DateTime? _lastHeardUtc;
 
-    public ChargeEventListener(Func<HidCollection, bool> pick, Func<byte[], bool?> parse)
+    public ChargeEventListener(Func<HidCollection, bool> pick, Func<byte[], bool?> parse,
+        Func<HidCollection, Action<byte[]>, IReportSource?>? open = null, Func<string, bool>? isOpen = null)
     {
         _pick = pick;
         _parse = parse;
+        _open = open ?? ((collection, onReport) => PassiveReaderSource.Open(collection, onReport));
+        _isOpen = isOpen ?? (path => HidPassiveReader.IsOpen(path));
     }
 
     public event Action? Changed;
@@ -43,7 +68,7 @@ internal sealed class ChargeEventListener
 
     public void Ensure(IReadOnlyList<HidCollection> collections)
     {
-        HidPassiveReader? lost = null;
+        IReportSource? lost = null;
         lock (_gate)
         {
             if (_reader is { DeviceLost: true })
@@ -61,8 +86,8 @@ internal sealed class ChargeEventListener
             foreach (var collection in collections)
             {
                 if (!_pick(collection) || HidInventory.IsSystemReserved(collection.UsagePage, collection.Usage) || collection.InputLen <= 0) continue;
-                if (HidPassiveReader.IsOpen(collection.Path)) continue;
-                var reader = HidPassiveReader.Open(collection, Feed);
+                if (_isOpen(collection.Path)) continue;
+                var reader = _open(collection, Feed);
                 if (reader is null) continue;
                 _reader = reader;
                 return;
@@ -72,7 +97,7 @@ internal sealed class ChargeEventListener
 
     public void Stop()
     {
-        HidPassiveReader? reader;
+        IReportSource? reader;
         lock (_gate)
         {
             reader = _reader;

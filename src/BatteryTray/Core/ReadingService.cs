@@ -148,6 +148,8 @@ public sealed class ReadingService : IDisposable
             Log.Write($"Conexao: {fresh.Count} colecoes novas ({string.Join(", ", fresh.Select(c => c.HardwareId).Distinct())}).");
 
             var all = _lastCollections.Concat(fresh).ToList();
+            // A device that came back (USB receiver replugged) lost its passive handle; the full refresh is not what runs here.
+            EnsureChargeListeners(all);
             var ids = fresh.Select(c => (c.Vid, c.Pid)).ToHashSet();
             var providers = fresh.Select(c => _registry.Resolve(c.Vid, c.Pid)).OfType<IBatteryProvider>().Distinct().ToList();
             // XInput sempre: o controle ligado pelo dongle ou no cabo entra como HID novo, e o XInput so pergunta a API do Windows.
@@ -213,7 +215,7 @@ public sealed class ReadingService : IDisposable
             // Sem provider (teclado, fone sem protocolo): entra como "sem suporte", para o aviso dizer que conectou.
             foreach (var group in fresh.Where(c => _registry.Resolve(c.Vid, c.Pid) is null).GroupBy(c => c.PhysicalKey, StringComparer.OrdinalIgnoreCase))
             {
-                if (Unsupported(group.Key, all.Where(c => string.Equals(c.PhysicalKey, group.Key, StringComparison.OrdinalIgnoreCase)).ToList(), SupportedProductKeys(all)) is not { } entry) continue;
+                if (Unsupported(group.Key, all.Where(c => string.Equals(c.PhysicalKey, group.Key, StringComparison.OrdinalIgnoreCase)).ToList(), SupportedProductKeys(all, previous.Devices.Concat(replaced.Values).Select(d => d.DisplayName))) is not { } entry) continue;
                 if (!replaced.ContainsKey(entry.Key)) replaced[entry.Key] = entry;
             }
             _lastCollections = all;
@@ -414,7 +416,7 @@ public sealed class ReadingService : IDisposable
 
         // 4) Desconhecidos: listados como "sem suporte", nunca somem, nunca
         //    mostram valor.
-        var supportedProducts = SupportedProductKeys(collections);
+        var supportedProducts = SupportedProductKeys(collections, entries.Select(e => e.DisplayName));
         foreach (var (id, group) in unsupportedGroups)
         {
             if (group[0].ContainerId is Guid container && claimedContainers.Contains(container)) continue;
@@ -452,11 +454,10 @@ public sealed class ReadingService : IDisposable
     }
 
     /// <summary>Linha "sem suporte" de um VID:PID sem provider; null se um provider autonomo ja o lista (Logitech, Razer).</summary>
-    /// <summary>Vendor + device-reported product string of every collection that belongs to a device with a provider.</summary>
-    private HashSet<string> SupportedProductKeys(IEnumerable<HidCollection> collections) =>
-        collections.Where(c => !string.IsNullOrWhiteSpace(c.Product) &&
-                (_registry.Resolve(c.Vid, c.Pid) is not null || _registry.StandaloneProviders.Any(p => p.Handles(c.Vid, c.Pid))))
-            .Select(c => CompanionRule.Key(c.Vid, c.Product)).ToHashSet();
+    /// <summary>Keys of the collections of devices with a provider whose product string is the supported row's own model name (see CompanionRule).</summary>
+    private HashSet<string> SupportedProductKeys(IEnumerable<HidCollection> collections, IEnumerable<string> supportedNames) =>
+        CompanionRule.SupportedKeys(collections.Select(c => (c.Vid, c.Pid, (string?)c.Product)),
+            (vid, pid) => _registry.Resolve(vid, pid) is not null || _registry.StandaloneProviders.Any(p => p.Handles(vid, pid)), supportedNames);
 
     private DeviceEntry? Unsupported(string id, List<HidCollection> group, ISet<string>? supportedProducts = null)
     {
@@ -692,7 +693,7 @@ public sealed class ReadingService : IDisposable
         }
     }
 
-    private void EnsurePassiveListeners(List<HidCollection> collections)
+    private void EnsureChargeListeners(IReadOnlyList<HidCollection> collections)
     {
         foreach (var source in _registry.StandaloneProviders.OfType<IChargeEventSource>())
         {
@@ -704,6 +705,11 @@ public sealed class ReadingService : IDisposable
             }
             catch (Exception ex) { Log.Error("EnsureListening(charge)", ex); }
         }
+    }
+
+    private void EnsurePassiveListeners(List<HidCollection> collections)
+    {
+        EnsureChargeListeners(collections);
         foreach (var provider in _registry.HidProviders.OfType<IPassiveListenerProvider>())
         {
             try { provider.EnsureListening(collections); }

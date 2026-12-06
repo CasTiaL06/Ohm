@@ -365,6 +365,24 @@ internal static class Native
     internal static IntPtr HookForegroundChanges(WinEventProc callback) =>
         SetWinEventHook(0x0003, 0x0003, IntPtr.Zero, callback, 0, 0, 0 /* WINEVENT_OUTOFCONTEXT */);
 
+    /// <summary>
+    /// WinEvent hooks limited to the taskbar's own process and thread: object shown/hidden and cloaked/uncloaked.
+    /// A fullscreen app hides the taskbar; these events say so at once instead of waiting for the next look.
+    /// Rare events (a few per fullscreen change), and the callback ignores anything not about the taskbar window.
+    /// </summary>
+    internal static IntPtr[] HookWindowVisibility(IntPtr window, WinEventProc callback)
+    {
+        int thread = GetWindowThreadProcessId(window, out int pid);
+        if (thread == 0 || pid == 0) return [];
+        var hooks = new List<IntPtr>();
+        foreach (var (min, max) in new[] { (0x8002u, 0x8003u), (0x8017u, 0x8018u) })   // SHOW..HIDE, CLOAKED..UNCLOAKED
+        {
+            IntPtr hook = SetWinEventHook(min, max, IntPtr.Zero, callback, (uint)pid, (uint)thread, 0);
+            if (hook != IntPtr.Zero) hooks.Add(hook);
+        }
+        return hooks.ToArray();
+    }
+
     internal static void Unhook(IntPtr hook) { if (hook != IntPtr.Zero) UnhookWinEvent(hook); }
 
     [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc callback, uint process, uint thread, uint flags);
