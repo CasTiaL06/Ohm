@@ -3,6 +3,24 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 The version number lives only in `Directory.Build.props`. A release tag `vX.Y.Z` must match it and have a section here.
 
+## [0.2.6] - unreleased
+
+Measurable fullscreen timing, no jump after fullscreen, safer settings navigation. Not yet verified on Windows.
+
+### Fixed
+- Strip coming back at the old place and then moving about 28 px after fullscreen (reported, cause not measured): the strip was shown at once from the layout taken before fullscreen. After a fullscreen hide it now waits for one fresh layout (a scan starts at once), for at most 1.5 s, then shows. This adds a short delay on return in exchange for no jump; a scan that fails does not keep it hidden longer than 1.5 s.
+- Settings: switching category (for example from all settings to battery history or devices) could leave the page half hidden. A visibility change made while the filter was enumerating could trigger a nested filtering that threw. Nested requests are now queued, the saved list is enumerated from a copy, and any exception restores the whole page. Cause of the reported case is not proven; this closes the one race found in the code.
+
+### Added (diagnostics, only with "log placement changes" on)
+- Fullscreen timeline with milliseconds: `fullscreen=ON/OFF, noticed by <foreground | taskbar-event | frame | settle | scan-tick | ...>` with the foreground class and the window and monitor rectangles (no titles), the taskbar visibility events, hide and show with the cause. This answers, in the next Windows test, how long detection really takes and which trigger finds it.
+- OhmHidWatch mark `6` (Refresh pressed in Ohm) and two capture scenarios in `KULLANIM-TR.txt`: percentage while charging and headset off/on.
+
+### Looked at, nothing to change
+- Tray icon: icons are cached and only reassigned when different; no redundant creation found. `ReleaseSettingsPage` already clears the saved filter list, so the filter does not keep old pages alive. v0.2.5 added hooks and one fake-able source class; none holds a reference that outlives the window (hooks, timers and the frame handler are released on close). A 21 MB difference is not explained by these and was not measured.
+
+### Not done
+- Percentage while charging and device off/on: need a capture (scenarios A and B) or an approved read; nothing was added.
+
 ## [0.2.5] - unreleased
 
 Charge detection after a reconnect, event-driven fullscreen, safer duplicate rule. Not yet verified on Windows.

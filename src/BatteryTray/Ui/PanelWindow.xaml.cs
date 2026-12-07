@@ -237,11 +237,51 @@ public partial class PanelWindow : Window
         });
     }
 
+    private bool _filteringSettings, _filterSettingsAgain;
+
+    /// <summary>
+    /// Category/search filtering. Setting a Visibility can run handlers that ask for another filtering while this one is
+    /// still enumerating (which threw and left the page half hidden): a nested request is queued and run after this one,
+    /// the saved list is enumerated from a copy, and any exception restores the whole page instead of leaving it filtered.
+    /// </summary>
     private void FilterSettings()
     {
-        if (SettingsScroller.Content is not System.Windows.Controls.Panel body) return;
-        foreach (var (element, visibility) in _unfilteredSettings) element.Visibility = visibility;
+        if (_filteringSettings)
+        {
+            _filterSettingsAgain = true;
+            return;
+        }
+        _filteringSettings = true;
+        try
+        {
+            for (int pass = 0; pass < 3; pass++)
+            {
+                _filterSettingsAgain = false;
+                FilterSettingsOnce();
+                if (!_filterSettingsAgain) break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("FilterSettings", ex);
+            RestoreUnfilteredSettings();
+        }
+        finally { _filteringSettings = false; }
+    }
+
+    /// <summary>Gives back what the filter collapsed. An element someone else made visible meanwhile is left as it is.</summary>
+    private void RestoreUnfilteredSettings()
+    {
+        var saved = _unfilteredSettings.ToArray();
         _unfilteredSettings.Clear();
+        foreach (var (element, visibility) in saved)
+            if (element.Visibility == Visibility.Collapsed) element.Visibility = visibility;
+    }
+
+    private void FilterSettingsOnce()
+    {
+        if (SettingsScroller.Content is not System.Windows.Controls.Panel body) return;
+        RestoreUnfilteredSettings();
         string query = SettingsSearch.Text.Trim();
         string category = SettingsCategoryPicker.SelectedValue as string ?? "";
         SettingsSearchEmpty.Visibility = Visibility.Collapsed;

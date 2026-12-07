@@ -135,7 +135,7 @@ internal static class Program
           --only ...    dinlenecek cihaz(lar), ornek 1038:2232 (varsayilan SteelSeries Arctis Nova 5 alicisi)
         Cihaza hicbir sey yazmaz. Fare/klavye koleksiyonlarini acmaz.
         Calisirken: 1 = kablo takildi, 2 = kablo cikarildi, 3 = not,
-                    4 = kulaklik kapatildi, 5 = kulaklik acildi.
+                    4 = kulaklik kapatildi, 5 = kulaklik acildi, 6 = Ohm'da Yenile'ye basildi.
         """;
 
     // ------------------------------------------------------------------ zaman cizelgesi
@@ -169,6 +169,7 @@ internal static class Program
                     case '3': Log("ISARET", ">>> NOT"); break;
                     case '4': Log("ISARET", ">>> KULAKLIK KAPATILDI"); break;
                     case '5': Log("ISARET", ">>> KULAKLIK ACILDI"); break;
+                    case '6': Log("ISARET", ">>> OHM'DA YENILE'YE BASILDI"); break;
                 }
             }
         }

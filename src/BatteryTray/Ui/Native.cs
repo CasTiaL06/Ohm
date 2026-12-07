@@ -433,28 +433,36 @@ internal static class Native
     /// trabalho e barra de tarefas nao contam.
     /// </summary>
     /// <param name="onSameMonitorAs">So conta se for no monitor desta janela (jogo numa tela, widget na outra fica).</param>
-    public static bool ForegroundIsFullscreen(Window? onSameMonitorAs = null)
+    public static bool ForegroundIsFullscreen(Window? onSameMonitorAs = null) => ForegroundFullscreenState(onSameMonitorAs, false).Fullscreen;
+
+    /// <summary>The same decision, with a short explanation (class name and rectangles only, never a title) when <paramref name="wantDetail"/>.</summary>
+    public static (bool Fullscreen, string Detail) ForegroundFullscreenState(Window? onSameMonitorAs, bool wantDetail)
     {
+        string Note(string text) => wantDetail ? text : "";
         IntPtr fg = GetForegroundWindow();
-        if (fg == IntPtr.Zero) return false;
+        if (fg == IntPtr.Zero) return (false, Note("no foreground window"));
 
         GetWindowThreadProcessId(fg, out int pid);
-        if (pid == Environment.ProcessId) return false;
+        if (pid == Environment.ProcessId) return (false, Note("foreground is Ohm itself"));
 
         var cls = new System.Text.StringBuilder(64);
         GetClassName(fg, cls, cls.Capacity);
-        if (cls.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
+        string name = cls.ToString();
+        if (name is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return (false, Note($"foreground is the desktop or taskbar ({name})"));
 
-        if (!GetWindowRect(fg, out var r)) return false;
+        if (!GetWindowRect(fg, out var r)) return (false, Note("window rectangle unavailable"));
         IntPtr monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
         IntPtr mine = onSameMonitorAs is null ? IntPtr.Zero : new WindowInteropHelper(onSameMonitorAs).Handle;
-        if (mine != IntPtr.Zero && MonitorFromWindow(mine, MONITOR_DEFAULTTONEAREST) != monitor) return false;
+        if (mine != IntPtr.Zero && MonitorFromWindow(mine, MONITOR_DEFAULTTONEAREST) != monitor) return (false, Note($"foreground class={name} is on another monitor"));
 
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfo(monitor, ref info)) return false;
+        if (!GetMonitorInfo(monitor, ref info)) return (false, Note("monitor information unavailable"));
 
-        return Core.FullscreenRule.Covers(r.Left, r.Top, r.Right, r.Bottom,
+        bool covers = Core.FullscreenRule.Covers(r.Left, r.Top, r.Right, r.Bottom,
             info.Monitor.Left, info.Monitor.Top, info.Monitor.Right, info.Monitor.Bottom);
+        return (covers, wantDetail
+            ? $"foreground class={name} rect={r.Left},{r.Top},{r.Right},{r.Bottom} monitor={info.Monitor.Left},{info.Monitor.Top},{info.Monitor.Right},{info.Monitor.Bottom}"
+            : "");
     }
 
     [DllImport("shell32.dll")]

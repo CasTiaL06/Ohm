@@ -11,3 +11,15 @@ internal static class FullscreenRule
         monitorRight > monitorLeft && monitorBottom > monitorTop
         && left <= monitorLeft && top <= monitorTop && right >= monitorRight && bottom >= monitorBottom;
 }
+
+/// <summary>
+/// After fullscreen the tray may have changed (a 28 px jump was reported when the strip came back at the old place and
+/// then moved). The strip waits for one fresh layout before it shows again, but never longer than 1.5 s.
+/// </summary>
+internal static class StripShowGate
+{
+    public const long MaxWaitMs = 1_500;
+
+    public static bool MustWaitForLayout(long needFreshSince, long layoutStamp, long now) =>
+        needFreshSince != 0 && layoutStamp < needFreshSince && now - needFreshSince <= MaxWaitMs;
+}

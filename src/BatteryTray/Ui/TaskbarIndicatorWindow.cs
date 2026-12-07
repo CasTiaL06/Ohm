@@ -36,6 +36,8 @@ internal sealed class TaskbarIndicatorWindow : Window
     private readonly TaskbarRaisePolicy _raise = new();
     private int _settleStep;
     private bool _inTransition, _fullscreenHidden;
+    private bool? _lastFullscreen;
+    private long _needFreshLayoutSince, _layoutStampTick;
     private IntPtr[] _shellHooks = [];
     private IntPtr _hookedShell;
     private Native.WinEventProc? _shellProc;
@@ -176,7 +178,7 @@ internal sealed class TaskbarIndicatorWindow : Window
     private async void Scan()
     {
         if (_closed) return;
-        Place();
+        Place(cause: "scan-tick");
         if (_scanning || Environment.TickCount64 < _nextScan || Native.IsTaskbarShellTransition(Native.ForegroundIdentity().Class) ||
             ReadBar() is not { } geometry) return;
 
@@ -212,8 +214,9 @@ internal sealed class TaskbarIndicatorWindow : Window
             _layout = (geometry.Shell, geometry.Bar, scan.Anchor, scan.Rectangles());
             _anchorSource = scan.Source;
             _lastLayoutUtc = DateTime.UtcNow;
+            _layoutStampTick = Environment.TickCount64;
             _failures = 0;
-            Place(verified: true);
+            Place(verified: true, cause: "scan-result");
             ScheduleFollowUp();
             return;
         }
@@ -240,7 +243,10 @@ internal sealed class TaskbarIndicatorWindow : Window
     /// <paramref name="verified"/> is true only right after a fresh successful scan;
     /// that is the only input that can move the strip to another side.
     /// </summary>
-    private void Place(bool verified = false)
+    private static string Stamp() => DateTime.Now.ToString("HH:mm:ss.fff");
+
+    /// <param name="cause">Who asked (scan-tick, scan-result, foreground, taskbar-event, display-change, panel, frame, settle); only used in diagnostics.</param>
+    private void Place(bool verified = false, string cause = "scan-tick")
     {
         if (_closed) return;
         var foreground = Native.ForegroundIdentity();
@@ -263,16 +269,24 @@ internal sealed class TaskbarIndicatorWindow : Window
         // Fullscreen first: a fullscreen app hides the taskbar, so ReadBar() is then null and the early return below would
         // keep the strip on top of the video or game. The check is by geometry (see FullscreenRule), not by program.
         bool simulatedShell = cached is { Shell: var simulatedHandle } && simulatedHandle == IntPtr.Zero;
-        if (!simulatedShell && _options?.HideInFullscreen == true && Native.ForegroundIsFullscreen(this))
+        if (!simulatedShell && _options?.HideInFullscreen == true)
         {
-            _fullscreenHidden = true;
-            HideWithReason("a fullscreen window covers the monitor");
-            return;
+            var (fullscreen, detail) = Native.ForegroundFullscreenState(this, DiagOn);
+            if (DiagOn && fullscreen != _lastFullscreen)
+                Log.Write($"Taskbar t={Stamp()} fullscreen={(fullscreen ? "ON" : "OFF")}, noticed by {cause}; {detail}");
+            _lastFullscreen = fullscreen;
+            if (fullscreen)
+            {
+                _fullscreenHidden = true;
+                HideWithReason("a fullscreen window covers the monitor");
+                return;
+            }
         }
         if (_fullscreenHidden)
         {
             _fullscreenHidden = false;
-            if (DiagOn) Log.Write("Taskbar fullscreen ended; the strip may return once the taskbar is back and its layout is valid.");
+            _needFreshLayoutSince = Environment.TickCount64;   // the tray may have changed meanwhile: show only after one fresh layout
+            if (DiagOn) Log.Write($"Taskbar t={Stamp()} fullscreen ended ({cause}); waiting for a fresh layout before showing (at most {StripShowGate.MaxWaitMs} ms).");
         }
         if (bar is not { } current)
         {
@@ -384,6 +398,12 @@ internal sealed class TaskbarIndicatorWindow : Window
         var bounds = new Native.PixelRect(target.Left, target.Top, target.Right, target.Bottom);
         if (!IsVisible)
         {
+            if (StripShowGate.MustWaitForLayout(_needFreshLayoutSince, _layoutStampTick, Environment.TickCount64))
+            {
+                RequestScanSoon(30);
+                return;
+            }
+            _needFreshLayoutSince = 0;
             // Keep WPF's own idea of the window in step with the target so the first
             // frame can never appear anywhere else.
             Left = bounds.Left / dpi.DpiScaleX;
@@ -397,7 +417,7 @@ internal sealed class TaskbarIndicatorWindow : Window
                 return;
             }
             Show();
-            Log.Write($"Taskbar shown: side={side}, bounds={bounds}, dpi={dpi.PixelsPerInchX:0}.");
+            Log.Write($"Taskbar t={Stamp()} shown ({cause}): side={side}, bounds={bounds}, dpi={dpi.PixelsPerInchX:0}.");
             health = Native.TaskbarWindowHealth(hwnd, layout.Shell);
         }
         if (!health.Visible && !_nativeVisibilityLost)
@@ -483,7 +503,7 @@ internal sealed class TaskbarIndicatorWindow : Window
                 string name = role.Length > 0 ? $"{current.Class} (Ohm {role})" : current.Class;
                 if (name != _lastForegroundClass) { _lastForegroundClass = name; Log.Write($"Taskbar foreground changed: class={name}."); }
             }
-            Place();            // first look right away
+            Place(cause: "foreground");   // first look right away
             StartFrameProbe();  // then one look per frame for ~130 ms: Explorer raises the taskbar a few ms after this event
             _settleStep = 0;
             _settle.Stop();
@@ -539,8 +559,8 @@ internal sealed class TaskbarIndicatorWindow : Window
         try
         {
             if (_closed || objectId != 0 || hwnd != _hookedShell) return;
-            if (DiagOn) Log.Write($"Taskbar window visibility event 0x{eventId:X}; checking the fullscreen state now.");
-            Place();
+            if (DiagOn) Log.Write($"Taskbar t={Stamp()} taskbar window visibility event 0x{eventId:X}; checking the fullscreen state now.");
+            Place(cause: "taskbar-event");
             StartFrameProbe();   // a fullscreen window that is just leaving may still cover the monitor for a frame or two
             _settleStep = 0;
             _settle.Stop();
@@ -568,7 +588,7 @@ internal sealed class TaskbarIndicatorWindow : Window
             _recoverScans = 0;
             _failures = 0;
             _nextScan = 0;
-            Place();
+            Place(cause: "display-change");
             RequestScanSoon(150);
         }
         return IntPtr.Zero;
@@ -579,7 +599,7 @@ internal sealed class TaskbarIndicatorWindow : Window
     {
         if (_closed) return;
         _interactionTick = Environment.TickCount64;   // raises in the next 1.5 s belong to this panel event
-        Place();
+        Place(cause: "panel");
         StartFrameProbe();
     }
 
@@ -619,14 +639,14 @@ internal sealed class TaskbarIndicatorWindow : Window
     private void OnFrame(object? sender, EventArgs e)
     {
         if (_closed || --_framesLeft < 0) { StopFrameProbe(); return; }
-        Place();   // z-order only when a look proves the taskbar is above the strip; otherwise nothing
+        Place(cause: "frame");   // z-order only when a look proves the taskbar is above the strip; otherwise nothing
     }
 
     private void SettleProbe()
     {
         _settle.Stop();
         if (_closed) return;
-        Place();
+        Place(cause: "settle");
         var offsets = TaskbarRaisePolicy.SettleOffsetsMs;
         if (++_settleStep >= offsets.Length) return;
         _settle.Interval = TimeSpan.FromMilliseconds(offsets[_settleStep] - offsets[_settleStep - 1]);
@@ -669,7 +689,7 @@ internal sealed class TaskbarIndicatorWindow : Window
     private void HideWithReason(string reason)
     {
         if (!IsVisible) return;
-        Log.Write($"Taskbar hidden: {reason}; hwnd={_hwnd}; bounds={_bounds}.");
+        Log.Write($"Taskbar t={Stamp()} hidden: {reason}; hwnd={_hwnd}; bounds={_bounds}.");
         Hide();
     }
 

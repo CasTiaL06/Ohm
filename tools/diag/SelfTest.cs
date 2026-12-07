@@ -637,6 +637,10 @@ internal static partial class SelfTest
         rcSources[1].Feed(cgUnplug);
         Check("passive charge listener after a reconnect: ignores mouse/keyboard collections, opens once, notices a lost device, opens again, forgets the old state, then follows the new announcements",
             rcNoMouse && rcFirst && rcLost && rcReopened && rcListener.Latest is { Charging: false });
+        Check("after fullscreen the strip waits for one fresh layout, never longer than 1.5 s, and never when it was not hidden by fullscreen",
+            StripShowGate.MustWaitForLayout(1000, 900, 1100) && !StripShowGate.MustWaitForLayout(1000, 1050, 1100)
+            && !StripShowGate.MustWaitForLayout(1000, 900, 2501) && StripShowGate.MustWaitForLayout(1000, 900, 2500)
+            && !StripShowGate.MustWaitForLayout(0, 0, 5000));
         Check("a UI Automation scan survives the helper-process JSON round trip and failures are never valid layouts",
             tbScan is { IsValid: true, Anchor: 1700, Source: "tray window" } &&
             tbScan.Rectangles().SequenceEqual([weather, crowdedRight]) &&

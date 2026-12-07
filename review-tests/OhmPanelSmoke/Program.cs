@@ -409,6 +409,15 @@ internal static class Smoke
         category.SelectedValue = "";
         optionsOwner.UpdateLayout();
         Console.WriteLine("Category navigation isolates the selected section and restores all settings.");
+        var rapidBody = (Panel)((ScrollViewer)loadedSettingsPage.FindName("SettingsScroller")).Content;
+        int rapidCollapsedBefore = rapidBody.Children.Cast<UIElement>().Count(child => child.Visibility == Visibility.Collapsed);
+        for (int i = 0; i < 120; i++) category.SelectedIndex = (i * 7) % category.Items.Count;   // includes history and devices, back and forth
+        category.SelectedValue = "";
+        optionsOwner.UpdateLayout();
+        if (rapidBody.Children.Cast<UIElement>().Count(child => child.Visibility == Visibility.Collapsed) != rapidCollapsedBefore ||
+            ((FrameworkElement)loadedSettingsPage.FindName("ResetSettingsCategoryButton")).Visibility == Visibility.Visible)
+            throw new InvalidOperationException("Rapid category changes left the settings page partly hidden.");
+        Console.WriteLine("Rapid category changes always end with the full settings page restored.");
         var diagnosticsType = assembly.GetType("BatteryTray.Ui.DiagnosticsWindow")!;
         Theme.Apply(Appearance.Glass, glassOpacity: 45, colorMode: "dark");
         var diagnosticWindow = (Window)Activator.CreateInstance(diagnosticsType, optionsOwner, devices)!;

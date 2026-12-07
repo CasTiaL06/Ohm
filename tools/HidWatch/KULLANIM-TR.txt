@@ -15,3 +15,11 @@ Ohm'u kapatin (tepsi simgesi > Cikis): Ohm yenileme yaparsa cihaza soru gonderir
 Raporda "AYGIT+" satirlari, kablo takinca beliren ayni uretici (ayni VID) baska cihazi gosterir
 (yalnizca VID:PID ve arayuz numarasi; seri numarasi ve yol kaydedilmez).
 Baska cihaz icin:  OhmHidWatch.exe --only VID:PID
+
+SENARYO A - Sarj sirasinda yuzde (Ohm ACIK olsun, cihaz sarj olsun)
+  OhmHidWatch.exe --seconds 900
+  1) Kabloyu takin, 1 tusu. 2) Her 2-3 dakikada bir Ohm panelinde Yenile'ye basin ve hemen 6 tusuna basin.
+  3) 15 dakika sonunda dosyayi gonderin. Rapor, Ohm'un istegine cihazin verdigi yaniti
+     ve (varsa) cihazin kendiliginden gonderdigi yuzde raporlarini gosterir.
+SENARYO B - Kulaklik kapat/ac (Ohm KAPALI olsun)
+  OhmHidWatch.exe --seconds 180   -> 4 ve 5 tuslari (yukaridaki 5. ve 6. adimlar).
