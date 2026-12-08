@@ -193,14 +193,14 @@ internal static class Smoke
         var rightObstacle = new System.Drawing.Rectangle(tray.Left - 100, bar.Top, 100, bar.Height);
         layoutState.SetValue(indicator, (IntPtr.Zero, bar, tray.Left, new[] { tray, rightObstacle }));
         updateIndicatorWindow.Invoke(indicator, new[] { selected, options });
-        var placeIndicator = indicatorType.GetMethod("Place", indicatorFlags)!;
-        placeIndicator.Invoke(indicator, new object[] { true });
+        var placeIndicator = indicatorType.GetMethod("Place", indicatorFlags)!;   // Place(bool verified, string cause): Invoke does not fill optional parameters, so both are passed
+        placeIndicator.Invoke(indicator, new object[] { true, "smoke-test" });
         if (!rectOf.Invoke(null, new object[] { indicator })!.Equals(indicatorBounds))
             throw new InvalidOperationException("A single UI Automation observation moved the strip.");
-        placeIndicator.Invoke(indicator, new object[] { false });
+        placeIndicator.Invoke(indicator, new object[] { false, "smoke-test" });
         if (!rectOf.Invoke(null, new object[] { indicator })!.Equals(indicatorBounds))
             throw new InvalidOperationException("A health poll committed an unverified move.");
-        placeIndicator.Invoke(indicator, new object[] { true });
+        placeIndicator.Invoke(indicator, new object[] { true, "smoke-test" });
         var shifted = rectOf.Invoke(null, new object[] { indicator })!;
         if (taskbarRows.Children.Count != eligible.Length || Coord(shifted, "Right") >= rightObstacle.Left ||
             Coord(shifted, "Right") - Coord(shifted, "Left") != normalWidth)
@@ -208,19 +208,19 @@ internal static class Smoke
         var full = new System.Drawing.Rectangle(bar.Left, bar.Top, tray.Left - bar.Left, bar.Height);
         layoutState.SetValue(indicator, (IntPtr.Zero, bar, tray.Left, new[] { tray, full }));
         updateIndicatorWindow.Invoke(indicator, new[] { selected, options });
-        placeIndicator.Invoke(indicator, new object[] { true });
-        placeIndicator.Invoke(indicator, new object[] { true });
+        placeIndicator.Invoke(indicator, new object[] { true, "smoke-test" });
+        placeIndicator.Invoke(indicator, new object[] { true, "smoke-test" });
         if (indicator.IsVisible)
             throw new InvalidOperationException("A full taskbar kept the strip visible instead of hiding it inside no-room.");
         layoutState.SetValue(indicator, (IntPtr.Zero, bar, tray.Left, new[] { tray }));
 
-        placeIndicator.Invoke(indicator, new object[] { true });
-        placeIndicator.Invoke(indicator, new object[] { true });
+        placeIndicator.Invoke(indicator, new object[] { true, "smoke-test" });
+        placeIndicator.Invoke(indicator, new object[] { true, "smoke-test" });
         Console.WriteLine("Complete right and left layouts preserve their sizes; a full taskbar hides the strip.");
         var taskbarHandle = new System.Windows.Interop.WindowInteropHelper(indicator).Handle;
         ShowWindowForTest(taskbarHandle, 0);
         if (NativeVisibleForTest(taskbarHandle)) throw new InvalidOperationException("Native hide did not take effect.");
-        placeIndicator.Invoke(indicator, new object[] { false });
+        placeIndicator.Invoke(indicator, new object[] { false, "smoke-test" });
         if (!NativeVisibleForTest(taskbarHandle)) throw new InvalidOperationException("The health check did not recover a hidden HWND.");
         Console.WriteLine("Native taskbar visibility is recovered without recreating the HWND.");
         var shellSample = new Window { ShowActivated = false, ShowInTaskbar = false, Topmost = true, Width = 80, Height = 30 };
@@ -249,8 +249,8 @@ internal static class Smoke
                 testPanel.Show();
                 testPanel.Hide();
             }
-            placeIndicator.Invoke(indicator, new object[] { true });
-        placeIndicator.Invoke(indicator, new object[] { true });
+            placeIndicator.Invoke(indicator, new object[] { true, "smoke-test" });
+        placeIndicator.Invoke(indicator, new object[] { true, "smoke-test" });
         if (!indicator.IsVisible || Coord(rectOf.Invoke(null, new object[] { indicator })!, "Right") != Coord(indicatorBounds, "Right"))
                 throw new InvalidOperationException("The taskbar anchor changed during battery or panel updates.");
         }
