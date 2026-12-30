@@ -20,10 +20,13 @@ namespace BatteryTray.Providers;
 /// conhecida e, no Pro, duas perguntas por leitura). Sem SteelSeries nesta
 /// casa: quem confirma sao os testadores.
 ///
-/// Carga avisada pelo proprio fone (so Arctis Nova 5, dongle 1038:2232): ao plugar/desplugar o cabo o fone manda
-/// sozinho, na colecao FF00/01, o relatorio "BB 01 03" (plugou) ou "BB 03 03" (desplugou). Observado em 4 de 4
-/// ensaios (OhmHidWatch, 2026-12-03) e cruzado com o horario das acoes; NAO consta de documentacao do fabricante.
-/// So esses dois valores exatos valem; qualquer outro e' ignorado. Escuta passiva, nada e' enviado ao fone.
+/// Avisos do proprio fone (so Arctis Nova 5, dongle 1038:2232), na colecao FF00/01, sem ninguem perguntar:
+///   BB 01 / BB 03  cabo plugado / desplugado   (4 de 4 ensaios, OhmHidWatch 2026-12-03)
+///   B7 pp          percentual pp                (97..100 durante a carga, um a cada ~135 s, 2026-12-09)
+///   B9 03 / B9 02  fone ligado / desligado      (2 de 2 ciclos, 2026-12-09)
+/// O terceiro byte foi sempre 02 ou 03. Os mesmos numeros aparecem na resposta "B0" lida logo depois de ligar
+/// (B0 03 03 61 03 = ligado, 97%, sem carga). NAO consta de documentacao do fabricante: so os valores vistos valem,
+/// qualquer outro e' ignorado. Escuta passiva, nada e' enviado ao fone.
 /// </summary>
 public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSource
 {
@@ -31,17 +34,29 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
     private const ushort Nova5Dongle = 0x2232;
     private readonly ChargeEventListener _chargeEvents;
 
-    public SteelSeriesProvider() => _chargeEvents = new ChargeEventListener(IsNova5ChargeChannel, Nova5ChargeEvent);
+    public SteelSeriesProvider() : this(null, null) { }
+
+    /// <summary>With a fake report source: --selftest replays captures through the whole path.</summary>
+    internal SteelSeriesProvider(Func<HidCollection, Action<byte[]>, IReportSource?>? open, Func<string, bool>? isOpen) =>
+        _chargeEvents = new ChargeEventListener(IsNova5ChargeChannel, Nova5Announcement, open, isOpen);
 
     private static bool IsNova5ChargeChannel(HidCollection c) =>
         c.Vid == Vid && c.Pid == Nova5Dongle && c.UsagePage == 0xFF00 && c.Usage == 0x01;
 
-    /// <summary>true = cabo plugado (BB 01 03), false = desplugado (BB 03 03), null = nao entendido. Aceita com ou sem o byte de report id 0.</summary>
-    internal static bool? Nova5ChargeEvent(byte[] report)
+    /// <summary>O que o relatorio avisa, ou null = nao entendido. Aceita com ou sem o byte de report id 0.</summary>
+    internal static Announcement? Nova5Announcement(byte[] report)
     {
         byte[] d = report.Length > 0 && report[0] == 0x00 ? report[1..] : report;
-        if (d.Length < 3 || d[0] != 0xBB || d[2] != 0x03) return null;
-        return d[1] switch { 0x01 => true, 0x03 => false, _ => null };
+        if (d.Length < 3 || d[2] is not (0x02 or 0x03)) return null;
+        return (d[0], d[1]) switch
+        {
+            (0xBB, 0x01) => new Announcement(Charging: true),
+            (0xBB, 0x03) => new Announcement(Charging: false),
+            (0xB7, >= 1 and <= 100) => new Announcement(Percent: d[1]),
+            (0xB9, 0x03) => new Announcement(On: true),
+            (0xB9, 0x02) => new Announcement(On: false),
+            _ => null,
+        };
     }
 
     public event Action? ChargeChanged
@@ -55,15 +70,28 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
     public bool IsListening => _chargeEvents.IsListening;
     public ushort VendorId => Vid;
     public DateTime? LastAnnouncementUtc => _chargeEvents.LastHeardUtc;
-    public ChargeEvent? Latest(string deviceKey) =>
-        string.Equals(deviceKey, $"steelseries:{Nova5Dongle:X4}", StringComparison.OrdinalIgnoreCase) ? _chargeEvents.Latest : null;
+    public DeviceAnnouncements? Latest(string deviceKey) =>
+        string.Equals(deviceKey, $"steelseries:{Nova5Dongle:X4}", StringComparison.OrdinalIgnoreCase) ? _chargeEvents.Announced : null;
 
     private static readonly TimeSpan AskTimeout = TimeSpan.FromSeconds(1);
 
     /// <summary>Null = o aparelho esta desligado ou fora do alcance da base.</summary>
     internal delegate BatteryReading? Parser(byte[] d, ushort pid);
 
-    internal sealed record Spec(string Name, ushort[] Pids, int Interface, ushort UsagePage, byte[] Request, Parser Parse, DeviceKind Kind, bool Wired = false);
+    internal sealed record Spec(string Name, ushort[] Pids, int Interface, ushort UsagePage, byte[] Request, Parser Parse, DeviceKind Kind, bool Wired = false,
+        byte? Echo = null)
+    {
+        /// <summary>
+        /// E' a resposta da nossa pergunta? O SteelSeries GG conversa no mesmo canal (respostas 10, 20, 22, 36, A0, A6
+        /// capturadas em 2026-12-09) e o texto da versao "10 30 2E 30" passava por 48%. Echo = primeiro byte da
+        /// resposta, so onde uma captura confirmou.
+        /// </summary>
+        internal bool IsReply(byte[] raw)
+        {
+            var d = Normalize(Request, raw);
+            return raw.Length >= 2 && (Echo is not { } echo || d.Length > 0 && d[0] == echo);
+        }
+    }
 
     private static readonly byte[] NovaStatus = { 0x00, 0xB0 };
 
@@ -74,9 +102,9 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
         new("SteelSeries Arctis 7/Pro", new ushort[] { 0x1260, 0x12AD, 0x1252, 0x1280 }, 5, 0xFF43, new byte[] { 0x06, 0x18 }, Arctis7, DeviceKind.Headset),
         new("SteelSeries Arctis 7+", new ushort[] { 0x220E, 0x2212, 0x2216, 0x2236 }, 3, 0xFFC0, NovaStatus, Arctis7Plus, DeviceKind.Headset),
         new("SteelSeries Arctis Nova 7", new ushort[] { 0x2202, 0x22A1, 0x227E, 0x2206, 0x2258, 0x229E, 0x22AD, 0x223A, 0x22A9, 0x227A, 0x22A4, 0x22A5, 0x220A, 0x22A7, 0x2298 }, 3, 0xFFC0, NovaStatus, Nova7, DeviceKind.Headset),
-        new("SteelSeries Arctis Nova 5", new ushort[] { 0x2232, 0x2253 }, 3, 0xFFC0, NovaStatus, Nova5, DeviceKind.Headset),
+        new("SteelSeries Arctis Nova 5", new ushort[] { 0x2232, 0x2253 }, 3, 0xFFC0, NovaStatus, Nova5, DeviceKind.Headset, Echo: 0xB0),
         new("SteelSeries Arctis Nova 3P/3X Wireless", new ushort[] { 0x2269, 0x226D }, 3, 0xFFC0, NovaStatus, Nova5, DeviceKind.Headset),
-        new("SteelSeries Arctis GameBuds", new ushort[] { 0x230A }, 3, 0xFFC0, NovaStatus, GameBuds, DeviceKind.Headset),
+        new("SteelSeries Arctis GameBuds", new ushort[] { 0x230A }, 3, 0xFFC0, NovaStatus, GameBuds, DeviceKind.Earbuds),
         new("SteelSeries Arctis Nova Pro Wireless", new ushort[] { 0x12E0, 0x12E5 }, 4, 0, new byte[] { 0x06, 0xB0 }, NovaPro, DeviceKind.Headset),
 
         // --- mouses (rivalcfg) ---
@@ -95,6 +123,8 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
 
     private static readonly Dictionary<ushort, Spec> ByPid = Specs.SelectMany(s => s.Pids.Select(p => (p, s))).ToDictionary(x => x.p, x => x.s);
 
+    internal static Spec? SpecFor(ushort pid) => ByPid.GetValueOrDefault(pid);
+
     public string Name => "SteelSeries";
 
     public bool Handles(ushort vid, ushort pid) => vid == Vid && ByPid.ContainsKey(pid);
@@ -110,7 +140,10 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
             foreach (var group in byModel.OrderByDescending(g => ByPid[g.Key].Wired))
             {
                 var spec = ByPid[group.Key];
-                entry = Entry(spec, group.Key, Read(spec, group.Key, group.ToList()));
+                var reading = Read(spec, group.Key, group.ToList(), out bool off);
+                // Only a device that will announce its return may leave the list while its receiver stays plugged in.
+                bool gone = off && group.Key == Nova5Dongle && IsListening;
+                entry = Entry(spec, group.Key, gone ? BatteryReading.Disconnected(reading.Detail) : reading, connected: !gone);
                 if (entry.Reading.Status == ReadingStatus.Ok) break;
             }
             found.Add(entry!);
@@ -118,8 +151,9 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
         return found;
     }
 
-    private static BatteryReading Read(Spec spec, ushort pid, List<HidCollection> cols)
+    private static BatteryReading Read(Spec spec, ushort pid, List<HidCollection> cols, out bool off)
     {
+        off = false;
         string mi = $"&mi_{spec.Interface:D2}";
         var target = cols.FirstOrDefault(c => HidRequest.IsVendor(c)
                                               && c.OutputLen >= spec.Request.Length && c.InputLen > 0
@@ -131,12 +165,13 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
         using var session = HidRequest.Open(new[] { target });
         if (session is null) return BatteryReading.NoData(L.T("o canal de bateria não abriu", "the battery channel didn’t open"));
 
-        var reply = session.Ask(target, spec.Request, r => r.Length >= 2, AskTimeout);
+        var reply = session.Ask(target, spec.Request, spec.IsReply, AskTimeout);
         if (reply is null) return BatteryReading.NoData(L.T("não respondeu; ligue o aparelho e atualize", "didn’t answer; turn the device on and refresh"));
 
         BatteryReading? reading;
         try { reading = spec.Parse(Normalize(spec.Request, reply), pid); }
         catch (IndexOutOfRangeException) { reading = BatteryReading.NoData(L.T("resposta curta demais", "reply too short")); }
+        off = reading is null;
         return reading ?? BatteryReading.NoData(L.T("desligado ou longe da base; ligue e atualize", "off or far from the base; turn it on and refresh"));
     }
 
@@ -144,21 +179,20 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
     internal static byte[] Normalize(byte[] request, byte[] reply) =>
         request[0] == 0x00 && reply.Length > 0 && reply[0] == 0x00 ? reply[1..] : reply;
 
-    private DeviceEntry Entry(Spec spec, ushort pid, BatteryReading reading) => new()
+    private DeviceEntry Entry(Spec spec, ushort pid, BatteryReading reading, bool connected) => new()
     {
         Key = $"steelseries:{pid:X4}",
         DisplayName = spec.Name,
         HardwareId = BatteryTray.Core.Known.Id(Vid, pid),
         ProviderName = Name,
         Reading = reading,
-        IsConnected = true,
+        IsConnected = connected,
+        IsLive = pid == Nova5Dongle && IsListening && _chargeEvents.Announced?.Level is not null,
         Kind = spec.Kind,
         Origin = spec.Wired ? "Cabo" : "Dongle",
     };
 
-    private static BatteryReading Pct(int pct, bool? charging) =>
-        BatteryReading.Percentage(pct, chargeText: charging == true ? L.T("carregando", "charging") : null,
-            confirmedCharging: charging);
+    private static BatteryReading Pct(int pct, bool? charging) => BatteryReading.WithCharging(pct, charging);
 
     /// <summary>Niveis 0..4 viram 0/25/50/75/100.</summary>
     private static int Steps(int level, int max) => Math.Clamp(level, 0, max) * 100 / max;
@@ -174,7 +208,8 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
     internal static BatteryReading? Nova7(byte[] d, ushort pid) =>
         d[3] == 0x00 ? null : Pct(Nova7Steps.Contains(pid) ? Steps(d[2], 4) : d[2], d[3] is 0x01 or 0x02);
 
-    internal static BatteryReading? Nova5(byte[] d, ushort _) => d[1] == 0x02 ? null : Pct(d[3], d[4] == 0x01);
+    internal static BatteryReading? Nova5(byte[] d, ushort _) => d[1] == 0x02 ? null
+        : BatteryReading.WithPlugState(d[3], d[4] != 0x01 ? PlugState.Unplugged : d[3] == 100 ? PlugState.Full : PlugState.Charging);
 
     /// <summary>Fone ativo (fora do estojo) = 3; mostra o mais fraco dos dois.</summary>
     internal static BatteryReading? GameBuds(byte[] d, ushort _)

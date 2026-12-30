@@ -18,6 +18,15 @@ public enum ReadingStatus
     Error,
 }
 
+/// <summary>What a device says about its power, when it tells all three apart.</summary>
+internal enum PlugState
+{
+    Unplugged,
+    Charging,
+    /// <summary>Full and still on the cable.</summary>
+    Full,
+}
+
 /// <summary>Resultado de uma tentativa de leitura. Imutavel.</summary>
 public sealed class BatteryReading
 {
@@ -32,6 +41,9 @@ public sealed class BatteryReading
 
     /// <summary>Explicacao curta para a UI (motivo do NoData, tipo de bateria, etc).</summary>
     public string? Detail { get; init; }
+
+    /// <summary>The device has no battery at all, so it is not one Ohm still has to learn.</summary>
+    public bool NoBattery { get; init; }
 
     /// <summary>
     /// Quando o relatorio foi realmente capturado. Null usa a criacao da leitura. Um listener
@@ -49,6 +61,15 @@ public sealed class BatteryReading
     internal bool ChargingStateKnown { get; init; }
     internal bool InvalidReportedPercent { get; init; }
 
+    /// <summary>Charging, or full and still plugged in. Also false when the device does not say (<see cref="ChargingStateKnown"/>).</summary>
+    internal bool OnCable => ConfirmedCharging || ChargingStateKnown && ChargeText is not null;
+
+    /// <summary>
+    /// "Not charging" from this device means that the cable is out. Most devices also say it when the battery is full and
+    /// still plugged in.
+    /// </summary>
+    internal bool SaysUnplugged { get; init; }
+
     /// <summary>
     /// When the device itself announced the charging state (cable plugged/unplugged). The percentage keeps its own age in
     /// <see cref="ObservedUtc"/>; this one only says how long the charging state can be trusted.
@@ -62,12 +83,27 @@ public sealed class BatteryReading
 
     public static BatteryReading Percentage(int percent, string? detail = null, DateTime? observedUtc = null,
         string? chargeText = null, string? origin = null, bool? confirmedCharging = null, bool? chargingStateKnown = null,
-        DateTime? chargeAnnouncedUtc = null) =>
+        DateTime? chargeAnnouncedUtc = null, bool saysUnplugged = false) =>
         new() { Status = ReadingStatus.Ok, Percent = Math.Clamp(percent, 0, 100), Detail = detail,
             ObservedUtc = observedUtc, ChargeText = chargeText, Origin = origin,
             InvalidReportedPercent = percent is < 0 or > 100, ChargeAnnouncedUtc = chargeAnnouncedUtc,
-            ChargingStateKnown = chargingStateKnown ?? confirmedCharging.HasValue,
+            ChargingStateKnown = chargingStateKnown ?? confirmedCharging.HasValue, SaysUnplugged = saysUnplugged,
             ConfirmedCharging = confirmedCharging ?? (chargeText is not null && chargeText == L.T("carregando", "charging")) };
+
+    /// <summary>A percentage with a plain "charging: yes / no". Null: the device was not asked, did not answer or said something unknown.</summary>
+    internal static BatteryReading WithCharging(int percent, bool? charging) =>
+        Percentage(percent, chargeText: charging == true ? L.T("carregando", "charging") : null, confirmedCharging: charging);
+
+    /// <summary>A percentage from a device that tells "full and still plugged in" apart from use. Null: an error or an unknown code.</summary>
+    internal static BatteryReading WithPlugState(int percent, PlugState? state, string? detail = null, string? origin = null, DateTime? observedUtc = null) =>
+        Percentage(percent, detail, observedUtc, origin: origin, saysUnplugged: true,
+            chargeText: state switch
+            {
+                PlugState.Charging => L.T("carregando", "charging"),
+                PlugState.Full => L.T("carga completa", "fully charged"),
+                _ => null,
+            },
+            confirmedCharging: state is null ? null : state == PlugState.Charging);
 
     public static BatteryReading Coarse(string level, string? detail = null) =>
         new() { Status = ReadingStatus.Ok, Level = level, Detail = detail };
@@ -154,6 +190,13 @@ public enum DeviceKind
     Keyboard,
     Headset,
     Gamepad,
+    Microphone,
+    // The numbers are stored in settings.json: add new kinds at the end.
+    Earbuds,
+    Speaker,
+    Phone,
+    Watch,
+    Pen,
 }
 
 /// <summary>Um dispositivo mostrado na UI, com o resultado da ultima tentativa.</summary>
@@ -178,6 +221,15 @@ public sealed class DeviceEntry
     /// so mudam num Atualizar.
     /// </summary>
     public bool IsLive { get; init; }
+
+    /// <summary>
+    /// The level comes from Windows, not from the device: Windows keeps the last one until the device reports another,
+    /// which can take hours while it is connected and in use.
+    /// </summary>
+    internal bool IsBluetooth => Key.StartsWith("bt:", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Read through its own USB cable, so it is plugged in, whatever it says about charging.</summary>
+    internal bool OnUsbCable => Origin == "Cabo";
 
     /// <summary>Ultimo valor conhecido em disco, usado quando a leitura de agora nao trouxe nada.</summary>
     public CachedReading? Cache { get; set; }
@@ -228,11 +280,11 @@ public sealed class DeviceEntry
     }
 
     /// <summary>A new entry with the same identity and a different reading. The old entry stays as it was, so "was it charging before?" comparisons keep working.</summary>
-    internal DeviceEntry WithReading(BatteryReading reading) => new()
+    internal DeviceEntry WithReading(BatteryReading reading, bool? connected = null, bool? live = null) => new()
     {
         Key = Key, DisplayName = DisplayName, HardwareId = HardwareId, ProviderName = ProviderName,
         Manufacturer = Manufacturer, ContainerId = ContainerId, Reading = reading, Kind = Kind,
-        Origin = Origin, IsLive = IsLive, Cache = Cache, IsConnected = IsConnected,
+        Origin = Origin, IsLive = live ?? IsLive, Cache = Cache, IsConnected = connected ?? IsConnected,
     };
 
     public string? EffectiveLevel =>

@@ -102,14 +102,14 @@ public sealed class DualSenseProvider : IBatteryProvider
             // dizer qual foi lido do que deixar o numero pairando sem dono.
             bool grouped = pads[0].ContainerId is Guid id && pads.All(pad => pad.ContainerId == id);
             string? extra = pads.Count > 1 && !grouped ? L.T($"{pads.Count} controles; mostrando o primeiro", $"{pads.Count} controllers; showing the first") : null;
-            string? charge = status.State switch
+            var power = status.State switch
             {
-                ChargeState.Charging => L.T("carregando", "charging"),
-                ChargeState.Full => L.T("carga completa", "fully charged"),
-                _ => null,
+                ChargeState.Charging => PlugState.Charging,
+                ChargeState.Full => PlugState.Full,
+                _ => PlugState.Unplugged,
             };
 
-            return BatteryReading.Percentage(status.Percent, extra, chargeText: charge, origin: ReportOrigin(report));
+            return BatteryReading.WithPlugState(status.Percent, power, extra, ReportOrigin(report));
         }
         catch (Exception ex)
         {

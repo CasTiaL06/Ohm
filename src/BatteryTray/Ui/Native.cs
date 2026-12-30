@@ -65,6 +65,13 @@ internal static class Native
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
     private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
 
+    /// <summary>Windows 11 rounded corners for a window that is not WPF; older versions ignore it.</summary>
+    public static void RoundCorners(IntPtr hwnd)
+    {
+        int round = DWMWCP_ROUND;
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+    }
+
     /// <summary>
     /// Material da janela COM moldura (Sistema e Solido); o vidro tingido nao
     /// passa por aqui. Chame de novo quando o tema mudar.
@@ -288,6 +295,15 @@ internal static class Native
     internal static bool IsTaskbarShellTransition(string name) => name is "MultitaskingViewFrame" or "TaskSwitcherWnd" or
         "TaskListThumbnailWnd" or "XamlExplorerHostIslandWindow" or "ForegroundStaging";
 
+    /// <summary>
+    /// A mouse button is held while the taskbar, its hidden-icons menu or the window Explorer shows for a dragged icon is
+    /// in front (class names from a real Windows 11 log). That is a tray icon being dragged, or a plain press on one.
+    /// </summary>
+    internal static bool TrayIconHeld() => AnyMouseButtonDown() && IsTrayDragSurface(ForegroundIdentity().Class);
+
+    internal static bool IsTrayDragSurface(string name) =>
+        name is "Shell_TrayWnd" or "TopLevelWindowForOverflowXamlIsland" or "XamlWindow";
+
     /// <summary>True when <paramref name="candidate"/> is above <paramref name="hwnd"/> in the z-order (GW_HWNDPREV walk; bands included).</summary>
     internal static bool IsAbove(IntPtr candidate, IntPtr hwnd)
     {
@@ -352,11 +368,43 @@ internal static class Native
             bounds.Width, bounds.Height, flags) ? 0 : Math.Max(1, Marshal.GetLastWin32Error());
     }
 
-    /// <summary>Z-order only: back to the top of the topmost band. No move, no resize, no activation.</summary>
-    internal static int RaiseTaskbarWindow(IntPtr hwnd)
+    /// <summary>
+    /// The taskbar strip and the edge widget have no button to bring them back, so when another program or Windows
+    /// minimizes them ("minimize all"), they were gone for minutes (seen 2026-12-30). Undone at once, without activation.
+    /// </summary>
+    internal static void KeepFromMinimizing(Window window, Action restored)
     {
-        const uint noMove = 0x0002;
-        return SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, noMove | SWP_NOSIZE | SWP_NOACTIVATE) ? 0 : Math.Max(1, Marshal.GetLastWin32Error());
+        window.StateChanged += (_, _) =>
+        {
+            if (window.WindowState != WindowState.Minimized) return;
+            window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Send, new Action(() =>
+            {
+                if (window.WindowState != WindowState.Minimized) return;
+                if (!window.IsVisible) { window.WindowState = WindowState.Normal; return; }
+                if (!RestoreIfMinimized(new WindowInteropHelper(window).Handle)) return;
+                Core.Log.Write($"{window.GetType().Name} was minimized by another program; restored. Foreground class={ForegroundIdentity().Class}.");
+                restored();
+            }));
+        };
+    }
+
+    /// <summary>True when the window was minimized. SetWindowPos alone moves only the small minimized box.</summary>
+    internal static bool RestoreIfMinimized(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !IsIconic(hwnd)) return false;
+        ShowWindow(hwnd, 4);   // SW_SHOWNOACTIVATE
+        return true;
+    }
+
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int command);
+
+    /// <summary>Z-order only: back to the top of the topmost band. No move, no resize, no activation.</summary>
+    /// <param name="quiet">Do not ask the window first (SWP_NOSENDCHANGING): from another thread that question would wait for a busy UI thread.</param>
+    internal static int RaiseTaskbarWindow(IntPtr hwnd, bool quiet = false)
+    {
+        const uint noMove = 0x0002, noSendChanging = 0x0400;
+        return SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, noMove | SWP_NOSIZE | SWP_NOACTIVATE | (quiet ? noSendChanging : 0)) ? 0 : Math.Max(1, Marshal.GetLastWin32Error());
     }
 
     internal delegate void WinEventProc(IntPtr hook, uint eventId, IntPtr hwnd, int objectId, int childId, uint thread, uint time);
@@ -382,6 +430,22 @@ internal static class Native
         }
         return hooks.ToArray();
     }
+
+    internal static int ProcessOf(IntPtr window)
+    {
+        GetWindowThreadProcessId(window, out int pid);
+        return pid;
+    }
+
+    /// <summary>One WinEvent, only from the process that owns <paramref name="window"/>. Out of context, nothing injected.</summary>
+    internal static IntPtr HookProcessEvents(IntPtr window, uint eventId, WinEventProc callback)
+    {
+        GetWindowThreadProcessId(window, out int pid);
+        return pid == 0 ? IntPtr.Zero : SetWinEventHook(eventId, eventId, IntPtr.Zero, callback, (uint)pid, 0, 0);
+    }
+
+    internal static PixelRect WindowRect(IntPtr hwnd) =>
+        GetWindowRect(hwnd, out var r) ? new PixelRect(r.Left, r.Top, r.Right, r.Bottom) : default;
 
     internal static void Unhook(IntPtr hook) { if (hook != IntPtr.Zero) UnhookWinEvent(hook); }
 
@@ -436,11 +500,54 @@ internal static class Native
     public static bool ForegroundIsFullscreen(Window? onSameMonitorAs = null) => ForegroundFullscreenState(onSameMonitorAs, false).Fullscreen;
 
     /// <summary>The same decision, with a short explanation (class name and rectangles only, never a title) when <paramref name="wantDetail"/>.</summary>
-    public static (bool Fullscreen, string Detail) ForegroundFullscreenState(Window? onSameMonitorAs, bool wantDetail)
+    public static (bool Fullscreen, string Detail) ForegroundFullscreenState(Window? onSameMonitorAs, bool wantDetail) =>
+        ForegroundFullscreenState(onSameMonitorAs is null ? IntPtr.Zero : new WindowInteropHelper(onSameMonitorAs).Handle, wantDetail);
+
+    /// <summary>For any thread: takes the window handle instead of the WPF window.</summary>
+    /// <remarks>
+    /// The window in front is not the whole answer: a small window clicked over a fullscreen video takes the foreground while
+    /// the video still covers everything (seen 2026-12-24). With <paramref name="mine"/>, the last fullscreen window seen on
+    /// that monitor keeps counting for as long as it still covers the monitor and is above the taskbar.
+    /// </remarks>
+    internal static (bool Fullscreen, string Detail) ForegroundFullscreenState(IntPtr mine, bool wantDetail)
+    {
+        var state = FrontWindowState(mine, wantDetail);
+        if (state.Fullscreen || mine == IntPtr.Zero) return state;
+        var last = (IntPtr)Volatile.Read(ref _lastFullscreen);
+        if (last == IntPtr.Zero) return state;
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        IntPtr monitor = MonitorFromWindow(mine, MONITOR_DEFAULTTONEAREST), taskbar = FindWindow("Shell_TrayWnd", null);
+        if (taskbar == IntPtr.Zero || MonitorFromWindow(taskbar, MONITOR_DEFAULTTONEAREST) != monitor || !GetMonitorInfo(monitor, ref info) ||
+            !CoversTaskbar(last, taskbar, new PixelRect(info.Monitor.Left, info.Monitor.Top, info.Monitor.Right, info.Monitor.Bottom)))
+            return state;
+        return (true, wantDetail ? $"{state.Detail}; class={WindowClass(last)} behind it still covers the monitor and the taskbar" : "");
+    }
+
+    /// <summary>A visible window that takes clicks, covers <paramref name="area"/> and is above <paramref name="taskbar"/>. Leaving
+    /// it with Alt+Tab, the taskbar or by minimising it ends at least one of these.</summary>
+    internal static bool CoversTaskbar(IntPtr window, IntPtr taskbar, PixelRect area) =>
+        IsWindow(window) && IsWindowVisible(window) && GetWindowRect(window, out var r)
+        && Core.FullscreenRule.Covers(r.Left, r.Top, r.Right, r.Bottom, area.Left, area.Top, area.Right, area.Bottom)
+        && DwmGetWindowAttribute(window, 14, out int cloak, sizeof(int)) == 0 && cloak == 0
+        && (GetWindowLongPtr(window, GWL_EXSTYLE).ToInt64() & WS_EX_TRANSPARENT) == 0
+        && IsAbove(window, taskbar);
+
+    private static long _lastFullscreen;
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "FindWindowW")] private static extern IntPtr FindWindow(string className, string? title);
+
+    private static (bool Fullscreen, string Detail) FrontWindowState(IntPtr mine, bool wantDetail)
     {
         string Note(string text) => wantDetail ? text : "";
         IntPtr fg = GetForegroundWindow();
         if (fg == IntPtr.Zero) return (false, Note("no foreground window"));
+        // During a screenshot the answer is about the program that was in front before it: a video stays fullscreen, a
+        // normal window stays normal.
+        if (CoversItsMonitor(fg) && Core.CaptureTools.Contains(ProcessNameOf(fg)))
+        {
+            fg = (IntPtr)Volatile.Read(ref _frontBeforeCapture);
+            if (fg == IntPtr.Zero || !IsWindow(fg)) return (false, Note("a screenshot is being taken"));
+        }
+        else Volatile.Write(ref _frontBeforeCapture, fg.ToInt64());
 
         GetWindowThreadProcessId(fg, out int pid);
         if (pid == Environment.ProcessId) return (false, Note("foreground is Ohm itself"));
@@ -452,7 +559,6 @@ internal static class Native
 
         if (!GetWindowRect(fg, out var r)) return (false, Note("window rectangle unavailable"));
         IntPtr monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
-        IntPtr mine = onSameMonitorAs is null ? IntPtr.Zero : new WindowInteropHelper(onSameMonitorAs).Handle;
         if (mine != IntPtr.Zero && MonitorFromWindow(mine, MONITOR_DEFAULTTONEAREST) != monitor) return (false, Note($"foreground class={name} is on another monitor"));
 
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
@@ -460,9 +566,33 @@ internal static class Native
 
         bool covers = Core.FullscreenRule.Covers(r.Left, r.Top, r.Right, r.Bottom,
             info.Monitor.Left, info.Monitor.Top, info.Monitor.Right, info.Monitor.Bottom);
+        // Start, search and Task View cover the monitor too, but are never a video or game to stay hidden for afterwards.
+        if (covers && mine != IntPtr.Zero && name != "Windows.UI.Core.CoreWindow" && !IsTaskbarShellTransition(name))
+            Volatile.Write(ref _lastFullscreen, fg.ToInt64());
         return (covers, wantDetail
             ? $"foreground class={name} rect={r.Left},{r.Top},{r.Right},{r.Bottom} monitor={info.Monitor.Left},{info.Monitor.Top},{info.Monitor.Right},{info.Monitor.Bottom}"
             : "");
+    }
+
+    private static long _frontBeforeCapture;
+    private static Tuple<int, string>? _processName;   // the last one asked about; the name is only needed for windows that cover a monitor
+
+    private static string ProcessNameOf(IntPtr window)
+    {
+        GetWindowThreadProcessId(window, out int pid);
+        if (Volatile.Read(ref _processName) is { } known && known.Item1 == pid) return known.Item2;
+        string name = "";
+        try { using var process = System.Diagnostics.Process.GetProcessById(pid); name = process.ProcessName; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        Volatile.Write(ref _processName, Tuple.Create(pid, name));
+        return name;
+    }
+
+    private static bool CoversItsMonitor(IntPtr window)
+    {
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        return GetWindowRect(window, out var r) && GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), ref info) &&
+            Core.FullscreenRule.Covers(r.Left, r.Top, r.Right, r.Bottom, info.Monitor.Left, info.Monitor.Top, info.Monitor.Right, info.Monitor.Bottom);
     }
 
     [DllImport("shell32.dll")]

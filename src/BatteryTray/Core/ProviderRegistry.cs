@@ -34,6 +34,9 @@ public sealed class ProviderRegistry
         }
     }
 
+    /// <summary>So o --selftest: um registro com estes providers autonomos e nada mais.</summary>
+    internal static ProviderRegistry ForTest(params IStandaloneProvider[] standalone) => new([], standalone);
+
     public static ProviderRegistry CreateDefault() => new(
         hid: new IBatteryProvider[]
         {

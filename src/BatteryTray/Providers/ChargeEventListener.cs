@@ -5,7 +5,7 @@ namespace BatteryTray.Providers;
 
 /// <summary>
 /// One passive handle on the collection where a device announces charging by itself. Reuses HidPassiveReader (read only,
-/// refuses mouse/keyboard collections). The parser says "charging", "not charging" or null (not understood: ignored).
+/// refuses mouse/keyboard collections). The parser says what a report announces, or null (not understood: ignored).
 /// </summary>
 internal interface IReportSource : IDisposable
 {
@@ -30,16 +30,25 @@ internal sealed class PassiveReaderSource : IReportSource
 internal sealed class ChargeEventListener
 {
     private readonly Func<HidCollection, bool> _pick;
-    private readonly Func<byte[], bool?> _parse;
+    private readonly Func<byte[], Announcement?> _parse;
     private readonly Func<HidCollection, Action<byte[]>, IReportSource?> _open;
     private readonly Func<string, bool> _isOpen;
     private readonly object _gate = new();
     private IReportSource? _reader;
-    private bool? _charging;
-    private DateTime _sinceUtc;
+    private ChargeEvent? _charge;
+    private LevelEvent? _level;
+    private PowerEvent? _power;
     private DateTime? _lastHeardUtc;
+    private Announcement _lastAnnounced;
+    private DateTime _lastRaisedUtc;
 
-    public ChargeEventListener(Func<HidCollection, bool> pick, Func<byte[], bool?> parse,
+    /// <summary>The same report again within this time needs no second repaint.</summary>
+    private static readonly TimeSpan RepeatGap = TimeSpan.FromSeconds(1);
+
+    /// <summary>Right after switching on the device repeats its charging state; that is not somebody touching the cable.</summary>
+    private static readonly TimeSpan PowerOnBurst = TimeSpan.FromSeconds(2);
+
+    public ChargeEventListener(Func<HidCollection, bool> pick, Func<byte[], Announcement?> parse,
         Func<HidCollection, Action<byte[]>, IReportSource?>? open = null, Func<string, bool>? isOpen = null)
     {
         _pick = pick;
@@ -55,7 +64,7 @@ internal sealed class ChargeEventListener
         get { lock (_gate) return _reader is { DeviceLost: false }; }
     }
 
-    /// <summary>When the last recognised announcement arrived; unlike <see cref="Latest"/> it survives a lost device.</summary>
+    /// <summary>When the last cable announcement arrived; unlike <see cref="Latest"/> it survives a lost device.</summary>
     public DateTime? LastHeardUtc
     {
         get { lock (_gate) return _lastHeardUtc; }
@@ -63,7 +72,25 @@ internal sealed class ChargeEventListener
 
     public ChargeEvent? Latest
     {
-        get { lock (_gate) return _charging is { } charging ? new ChargeEvent(charging, _sinceUtc) : null; }
+        get { lock (_gate) return _charge; }
+    }
+
+    /// <summary>Everything heard since the listener opened, or null when nothing was.</summary>
+    public DeviceAnnouncements? Announced
+    {
+        get
+        {
+            lock (_gate)
+                return _charge is null && _level is null && _power is null ? null : new DeviceAnnouncements(_charge, _level, _power);
+        }
+    }
+
+    private void Forget()
+    {
+        _charge = null;
+        _level = null;
+        _power = null;
+        _lastAnnounced = default;
     }
 
     public void Ensure(IReadOnlyList<HidCollection> collections)
@@ -75,7 +102,7 @@ internal sealed class ChargeEventListener
             {
                 lost = _reader;
                 _reader = null;
-                _charging = null;   // after a disconnect the last announcement says nothing about now
+                Forget();   // after a disconnect the last announcement says nothing about now
             }
         }
         lost?.Dispose();
@@ -102,7 +129,7 @@ internal sealed class ChargeEventListener
         {
             reader = _reader;
             _reader = null;
-            _charging = null;
+            Forget();
         }
         reader?.Dispose();   // outside the lock: the reader thread may be waiting for it in Feed
     }
@@ -110,17 +137,29 @@ internal sealed class ChargeEventListener
     /// <summary>Called by the reader thread for every report (also by tests).</summary>
     internal void Feed(byte[] report)
     {
-        bool? charging;
-        try { charging = _parse(report); }
+        Announcement? parsed;
+        try { parsed = _parse(report); }
         catch (IndexOutOfRangeException) { return; }
-        if (charging is null) return;
+        if (parsed is not { } heard) return;
         lock (_gate)
         {
-            if (_charging == charging) return;
-            _charging = charging;
-            _sinceUtc = DateTime.UtcNow;
-            _lastHeardUtc = _sinceUtc;
+            // The time always moves, even for a repeated value: a real read may have said something else in between.
+            var now = DateTime.UtcNow;
+            if (heard.On is { } on) _power = new PowerEvent(on, now);
+            if (heard.Percent is { } percent) _level = new LevelEvent(percent, now);
+            if (heard.Charging is { } charging)
+            {
+                _charge = new ChargeEvent(charging, now);
+                if (_power is not { On: true } switchedOn || now - switchedOn.SinceUtc > PowerOnBurst) _lastHeardUtc = now;
+            }
+            // Not for on/off: its time just moved, so the look after PowerSettle below has to move with it.
+            if (_lastAnnounced == heard && heard.On is null && now - _lastRaisedUtc < RepeatGap) return;
+            _lastAnnounced = heard;
+            _lastRaisedUtc = now;
         }
         Changed?.Invoke();
+        // A power change is only applied once it settled: look once more then (one shot, not a loop).
+        if (heard.On is not null)
+            Task.Delay(AnnouncementOverlay.PowerSettle + TimeSpan.FromMilliseconds(100)).ContinueWith(_ => Changed?.Invoke(), TaskScheduler.Default);
     }
 }

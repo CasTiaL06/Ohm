@@ -68,9 +68,12 @@ public static class Theme
         _ => "glass",
     };
 
+    /// <summary>Everything the settings say about the look, so that no caller can forget one of them.</summary>
+    public static void Apply(Settings s) => Apply(Parse(s.Appearance), s.GlassOpacity, s.GlassBlur, s.ColorMode, s.AccentColor);
+
     /// <param name="glassOpacity">Opacidade da pelicula do vidro, em % (so no vidro tingido).</param>
     /// <param name="blur">Desfocar o fundo no vidro tingido (so vale com a transparencia do Windows ligada).</param>
-    public static void Apply(Appearance requested, int glassOpacity = 50, bool blur = false, string colorMode = "system")
+    public static void Apply(Appearance requested, int glassOpacity = 50, bool blur = false, string colorMode = "system", string accent = "default")
     {
         IsDark = colorMode is "dark" || (colorMode is not "light" &&
             ReadDword(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0) != 1);
@@ -125,12 +128,28 @@ public static class Theme
         }
         // Destaque como TEXTO: o amarelo some no tema claro (tokens v3: #826313, 5,1:1 no #F3F3F3; era #84660B ate 2026-11-12).
         res["Accent.Text"] = !AppInfo.IsTest && Current != Appearance.System && !IsDark ? Brush("#FF5D469D") : res["Accent"];
+        res["Accent.Default"] = res["Accent"]; // the "Default" swatch in Settings
+        // A color the person chose wins over all of the above.
+        if (accent == "windows" || accent.StartsWith('#'))
+        {
+            Color chosen = accent == "windows" ? AccentColor(IsDark) : (Color)ColorConverter.ConvertFromString(accent);
+            res["Accent"] = Solid(chosen);
+            res["Accent.Foreground"] = Brush(Contrast(chosen, Colors.Black) >= Contrast(chosen, Colors.White) ? "#FF161616" : "#FFFFFFFF");
+            res["Accent.Text"] = Solid(Readable(chosen, IsDark));
+        }
         res["Charge.Light"] = Brush(IsDark ? "#FF61F2D8" : "#FF007C6E");
         res["Accent.Windows"] = new SolidColorBrush(AccentColor(IsDark)); // alca do widget em "Tema do Windows"
         res["Brand.Dot"] = Brush(AppInfo.IsTest ? "#FFB57BFF" : "#FFFFC21F");
         res["Level.Fill"] = Brush(IsDark ? "#FFE6E6E6" : "#FF1F1F1F");
         res["Level.Alert"] = Brush(IsDark ? "#FFFF99A4" : "#FFC42B1C");
         res["Level.Full"] = Brush(IsDark ? "#FFC8E05A" : "#FF5F7A10"); // lima da identidade ("verde le como cheio"); no claro, escurecido para aparecer no fundo branco
+
+        // The batteries of the main panel: the normal fill follows the accent color, low and charging never do.
+        res["Battery.Outline"] = Brush(IsDark ? "#66FFFFFF" : "#66000000");
+        res["Battery.Fill"] = res["Accent.Text"];
+        res["Battery.Low"] = Brush(IsDark ? "#FFFFB663" : "#FFD97706");
+        res["Battery.Charge"] = Brush(IsDark ? "#FF7FE9AD" : "#FF15803D");
+        res["Battery.Stale"] = Brush(IsDark ? "#FFFFFFFF" : "#FF000000");
 
         // Brasa (pagina de 2026-11-10): acende clara no comeco e some na ponta, como a logo.
         // Barra do painel, anel do widget e os icones de carregando e ao vivo. Muda a regra
@@ -145,6 +164,27 @@ public static class Theme
         res["Level.TrackFade"] = Gradient((track, 0), (track, 0.35), (WithAlpha(track, 0), 1));
 
         Changed?.Invoke();
+    }
+
+    /// <summary>The color itself, or moved toward white (dark theme) or black (light theme) until it reads as text: 4.5:1.</summary>
+    internal static Color Readable(Color c, bool dark)
+    {
+        Color surface = dark ? Color.FromRgb(0x24, 0x24, 0x24) : Color.FromRgb(0xF3, 0xF3, 0xF3);
+        for (double t = 0; t < 1; t += 0.05)
+        {
+            Color candidate = Mix(c, dark ? Colors.White : Colors.Black, t);
+            if (Contrast(candidate, surface) >= 4.5) return candidate;
+        }
+        return dark ? Colors.White : Colors.Black;
+    }
+
+    /// <summary>WCAG contrast ratio, 1 to 21.</summary>
+    public static double Contrast(Color a, Color b)
+    {
+        static double Channel(byte v) => v / 255.0 is var x && x <= 0.04045 ? x / 12.92 : Math.Pow((v / 255.0 + 0.055) / 1.055, 2.4);
+        static double Light(Color c) => 0.2126 * Channel(c.R) + 0.7152 * Channel(c.G) + 0.0722 * Channel(c.B);
+        double x = Light(a), y = Light(b);
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
     }
 
     private static Brush Fade(Color start, Color c, double endAlpha) =>
@@ -206,9 +246,11 @@ public static class Theme
         catch { return fallback; }
     }
 
-    private static SolidColorBrush Brush(string hex)
+    private static SolidColorBrush Brush(string hex) => Solid((Color)ColorConverter.ConvertFromString(hex));
+
+    private static SolidColorBrush Solid(Color color)
     {
-        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        var b = new SolidColorBrush(color);
         b.Freeze();
         return b;
     }

@@ -43,9 +43,15 @@ Windows avisar que um aparelho conectou. Esse último espera 1,5 s para o
 aparelho assentar, lê só o que entrou e roda no máximo uma vez a cada 10 s. O
 alerta de bateria baixa é avaliado no fim de uma leitura, não por um vigia.
 
-Fica ao vivo só o que não toca no aparelho:
+Uma leitura por tempo (`ReadingService.ReadKnown`, a cada 5 minutos por padrão)
+repete só a pergunta de bateria dos aparelhos que já estão na lista. Ela nunca
+varre, e quem não responde é perguntado menos vezes. As regras estão em
+SECURITY.pt-BR.md.
 
-- **Escuta passiva** (Attack Shark, Rapoo): um handle HID, aberto uma vez,
+Fora isso, fica ao vivo só o que não toca no aparelho:
+
+- **Escuta passiva** (Attack Shark, Rapoo e o que o SteelSeries Arctis Nova 5
+  avisa sozinho): um handle HID, aberto uma vez,
   recebe os relatórios que já estão passando. Escuta que caiu não é reaberta
   fora de uma leitura sob demanda.
 - **Bluetooth**: a cada 60 segundos o Ohm relê o percentual que o Windows já
@@ -64,7 +70,8 @@ espera a resposta e limita a sessão a 48 perguntas. Veja o
 ## Dados, instalação e atualização
 
 - Os dados ficam em `%LOCALAPPDATA%\Ohm\`: `settings.json`, `state.json`
-  (cache) e `joule.log`.
+  (cache), `battery-history.json` e `ohm.log`. Um arquivo de configurações que não
+  possa ser lido fica guardado como `settings.unreadable-<data>.json`.
 - Instalador e atualizador são do [Velopack](https://github.com/velopack/velopack).
   O app consulta o GitHub Releases ao abrir e a cada hora.
 - Uma segunda instância não abre: ela pede à que já está rodando para mostrar

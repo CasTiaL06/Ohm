@@ -29,10 +29,17 @@ public static class TrayIconFactory
         return (Channel(16) << 16) | (Channel(8) << 8) | Channel(0);
     }
 
-    public static Icon Create(int rgb, int size, int? percent = null)
+    /// <summary>Drawn instead of a fill level: the bolt, only while something is charging.</summary>
+    public const int Charging = -1;
+
+    /// <summary>What the battery shows inside: the bolt, a fill in steps of 10 (never empty while there is a value), or nothing without a value.</summary>
+    public static int? Level(int? percent, bool charging) =>
+        charging ? Charging : percent is int value ? Math.Clamp((value + 5) / 10 * 10, 10, 100) : null;
+
+    public static Icon Create(int rgb, int size, int? percent = null, int? level = null)
     {
         var color = Color.FromArgb(unchecked((int)0xFF000000) | rgb);
-        using var bitmap = percent is int value ? DrawPercentage(size, color, value) : DrawMark(size, color);
+        using var bitmap = percent is int value ? DrawPercentage(size, color, value) : DrawMark(size, color, level);
         return ToIcon(bitmap);
     }
 
@@ -60,7 +67,7 @@ public static class TrayIconFactory
         return bitmap;
     }
 
-    internal static Bitmap DrawMark(int size, Color color)
+    public static Bitmap DrawMark(int size, Color color, int? level)
     {
         var bitmap = new Bitmap(size, size);
         using (var graphics = Graphics.FromImage(bitmap))
@@ -79,7 +86,8 @@ public static class TrayIconFactory
             body.CloseFigure();
             graphics.DrawPath(outline, body);
             graphics.FillRectangle(ink, 27, 12, 4, 8);
-            graphics.FillPolygon(ink, new PointF[] { new(21, 1), new(9, 17.5f), new(15, 17.5f),
+            if (level is > 0) graphics.FillRectangle(ink, 6, 11, Math.Max(4f, 17.5f * level.Value / 100), 10);
+            if (level == Charging) graphics.FillPolygon(ink, new PointF[] { new(21, 1), new(9, 17.5f), new(15, 17.5f),
                 new(9, 31), new(22, 14), new(16, 14) });
         }
         return bitmap;

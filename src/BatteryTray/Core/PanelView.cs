@@ -32,6 +32,14 @@ public sealed record DeviceRowView(
     public DeviceKind? CustomIcon { get; init; }
     public string? CustomAccent { get; init; }
     public bool IsBelowThreshold { get; init; }
+    /// <summary>"about 14 h left" or "full in about 40 min"; null when it is not known.</summary>
+    public string? Remaining { get; init; }
+    /// <summary>Old, but still the latest there is: a connected Bluetooth device only sends a new level when it changes, and Windows keeps the last one.</summary>
+    public bool IsHeld { get; init; }
+    /// <summary>When the shown value was read.</summary>
+    public DateTime? ObservedUtc { get; init; }
+    /// <summary>Disconnected a short while ago and still shown with its last level.</summary>
+    public bool IsGone { get; init; }
     /// <summary>100% num aparelho que informa a carga: verde da identidade (lima), ideia do Daniel Palma (2026-11-16). Cabo sem percentual nao entra.</summary>
     public bool IsFull => ValueKind == ValueKind.Percent && Percent == 100 && ChargeText is not null;
 }
@@ -82,6 +90,66 @@ public static class PanelView
         return rows;
     }
 
+    /// <summary>Time left from the measured rate. Nothing for an old value, a level without percentage or too little history.</summary>
+    public static string? Remaining(DeviceRowView row, BatteryRates rates)
+    {
+        if (row.ValueKind != ValueKind.Percent || row.IsStale && !row.IsHeld) return null;
+        if (row.IsCharging || rates.Climbing)
+            return row.Percent < 100 && HoursLeft(row.Percent, rates, charging: true, row.IsHeld) is { } toFull && Duration(toFull) is { } full
+                ? L.T($"cheia em cerca de {full}", $"full in about {full}") : null;
+        if (row.ChargeText is not null || row.Origin == "Cabo") return null; // still on the cable: full, or it does not say
+        return HoursLeft(row.Percent, rates, charging: false, row.IsHeld) is { } toEmpty && Duration(toEmpty) is { } left
+            ? L.T($"cerca de {left} restantes", $"about {left} left") : null;
+    }
+
+    /// <summary>
+    /// After this much use (percent) without a new level, nothing is said about the time left any more. Many devices count
+    /// in tens, and some use is slower than the average, so silence up to here is normal.
+    /// </summary>
+    private const double LongestSilentUse = 20;
+
+    /// <summary>Hours until the battery is empty, or full while charging. Null when it is not known.</summary>
+    /// <param name="held">The level is an old one that still stands: what was used since then is taken off.</param>
+    internal static double? HoursLeft(int percent, BatteryRates rates, bool charging, bool held)
+    {
+        if ((charging ? rates.Charging : rates.Usage) is not { } rate || rate <= 0) return null;
+        double silent = held ? rates.AtLevel : 0;
+        double hours = (charging ? 100 - percent : percent) / rate - silent;
+        return hours >= 0 && silent * rate <= LongestSilentUse ? hours : null;
+    }
+
+    /// <summary>From 10 hours on in steps of 5: whole percents do not measure a single hour that far ahead.</summary>
+    internal static double RoundHours(double hours) => hours >= 10 ? Math.Round(hours / 5) * 5 : hours;
+
+    private static string? Duration(double hours) => hours switch
+    {
+        > 24 * 60 => null, // two months from a few percent is not a measurement
+        >= 47.5 => $"{Math.Round(hours / 24)} d",
+        >= 10 => $"{RoundHours(hours)} h",
+        >= 1.5 => $"{Math.Round(hours)} h",
+        _ => $"{Math.Max(10, (int)Math.Round(hours * 6) * 10)} min",
+    };
+
+    /// <summary>The second line of a device: the one thing worth knowing now. The tooltip has the rest.</summary>
+    /// <param name="reading">The device is being asked right now.</param>
+    public static string Detail(DeviceRowView row, bool reading)
+    {
+        if (reading) return L.T("lendo…", "reading…");
+        if (row.IsGone) return $"{L.T("Desconectado", "Disconnected")} · {row.Age}";
+        if (row.ValueKind == ValueKind.Cable) return L.T("Sem dado de bateria.", "No battery data.").TrimEnd('.', '。');
+        if (row.IsStale)
+            return row.Remaining is { } held ? $"{held} · {row.Age}" : L.T($"lido {row.Age}", $"read {row.Age}");
+        return row.Remaining ?? row.ChargeText ?? (row.IsLow ? row.Note : null) ?? Known.OriginLabel(row.Origin) ?? "";
+    }
+
+    /// <summary>The battery value as short text: percentage, band or "wired".</summary>
+    public static string ValueText(DeviceRowView row) => row.ValueKind switch
+    {
+        ValueKind.Percent => L.Code == "tr" ? $"%{row.Percent}" : $"{row.Percent}%",
+        ValueKind.Band => row.BandLabel,
+        _ => L.T("no cabo", "wired"),
+    };
+
     internal static string ClipboardSummary(IReadOnlyList<DeviceRowView> rows)
     {
         if (rows.Count == 0)
@@ -90,12 +158,8 @@ public static class PanelView
         var lines = new List<string>(rows.Count);
         foreach (var row in rows)
         {
-            string value = row.ValueKind switch
-            {
-                ValueKind.Percent => L.Code == "tr" ? $"%{row.Percent}" : $"{row.Percent}%",
-                ValueKind.Band => row.BandLabel,
-                _ => L.T("no cabo", "wired"),
-            };
+            string value = ValueText(row);
+
             var fields = new[] { row.Name, value, Known.OriginLabel(row.Origin), row.IsStale ? row.Age : null };
             lines.Add(string.Join(" · ", fields.Where(field => !string.IsNullOrEmpty(field))));
         }
@@ -176,10 +240,12 @@ public static class PanelView
             Age: live ? null : Age(age),
             ChargeText: charging ? L.T("carregando", "charging") : fromCache || r.IsCharging ? null : r.ChargeText,
             Note: note,
-            Tooltip: Tooltip(d))
+            Tooltip: string.IsNullOrWhiteSpace(r.Detail) ? "" : Sentence(r.Detail))
         {
+            ObservedUtc = new DateTime(observed.Ticks - observed.Ticks % TimeSpan.TicksPerMinute, observed.Kind),   // whole minutes: rows are drawn again when they differ
             IsCharging = charging,
             IsBelowThreshold = low,
+            IsHeld = stale && !fromCache && d.IsConnected && d.IsBluetooth,
         };
     }
 
@@ -222,12 +288,19 @@ public static class PanelView
         };
     }
 
-    private static string Tooltip(DeviceEntry d)
+    /// <summary>What the row itself does not say: connection, when it was read, details. The name only when the row may cut it off.</summary>
+    internal static string TooltipText(DeviceRowView row, DateTime nowUtc)
     {
-        var lines = new List<string> { d.DisplayName };
-        if (!string.IsNullOrWhiteSpace(d.Reading.Detail)) lines.Add(Sentence(d.Reading.Detail));
-        if (!string.IsNullOrWhiteSpace(d.HardwareId)) lines.Add(d.HardwareId);
-        return string.Join(Environment.NewLine, lines);
+        string? read = null;
+        if (row.ObservedUtc is { Year: > 2000 } at)
+        {
+            var local = at.ToLocalTime();
+            string when = local.Date == nowUtc.ToLocalTime().Date ? $"{local:t}" : $"{local:g}";
+            read = L.T($"Última leitura às {when}", $"Last reading at {when}");
+        }
+        var lines = new[] { row.Name.Length > 26 ? row.Name : null, Known.OriginLabel(row.Origin), read,
+            row.IsLive ? L.T("atualiza sozinho", "updates by itself") : null, row.IsLow ? row.Note : null, row.Tooltip };
+        return string.Join(Environment.NewLine, lines.Where(line => !string.IsNullOrEmpty(line)).Distinct());
     }
 
     /// <summary>Primeira letra maiuscula e ponto final, sem duplicar o ponto.</summary>

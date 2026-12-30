@@ -105,6 +105,7 @@ public partial class WidgetWindow : Window
         SourceInitialized += (_, _) =>
         {
             Native.MakeToolWindow(this, noActivate: true);
+            Native.KeepFromMinimizing(this, Place);
             Place();
         };
         SizeChanged += (_, _) => Place();
@@ -186,13 +187,12 @@ public partial class WidgetWindow : Window
         };
         MouseLeftButtonUp += (_, _) =>
         {
+            bool dragged = _dragging; // before the release: LostMouseCapture ends the drag at once, and it then looked like a click
             ReleaseMouseCapture();
             Squeeze(1, 220);
-            bool dragged = _dragging;
             _press = null;
-            _dragging = false;
-            if (dragged) Snap();
-            else OpenPanelRequested?.Invoke();
+            if (_dragging) { _dragging = false; Snap(); }
+            if (!dragged) OpenPanelRequested?.Invoke();
             if (!IsMouseOver) _collapseDelay.Start();
         };
         LostMouseCapture += (_, _) =>

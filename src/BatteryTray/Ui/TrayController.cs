@@ -44,7 +44,7 @@ public sealed class TrayController : IDisposable
     private string? _hotkeyStatus;
     private readonly DispatcherTimer _gameTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
 
-    private readonly Dictionary<(int Size, int Rgb, int? Percent), System.Drawing.Icon> _trayIcons = new();
+    private readonly Dictionary<(int Size, int Rgb, int? Percent, int? Level), System.Drawing.Icon> _trayIcons = new();
     private int? _displayedTrayPercent;
     private int _displayedTraySize;
     private readonly DispatcherTimer _chargeTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
@@ -57,6 +57,11 @@ public sealed class TrayController : IDisposable
     /// radio. Aprovado pelo dono em 2026-10-11; o HID segue sob demanda.
     /// </summary>
     private readonly DispatcherTimer _bluetoothTimer = new() { Interval = TimeSpan.FromSeconds(60) };
+    /// <summary>Timed battery reading of the devices that must be asked. See <see cref="ReadingService.ReadKnown"/>.</summary>
+    private readonly DispatcherTimer _timedRead = new(DispatcherPriority.Background);
+    /// <summary>Runs only while a mouse did not answer: looks at the pointer, never at the device. See <see cref="WakeRead"/>.</summary>
+    private readonly DispatcherTimer _wakeLook = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+    private readonly WakeRead _wake = new();
     private readonly DispatcherTimer _resumeSettle = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly DispatcherTimer _deferredAlerts = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool _disposed;
@@ -80,7 +85,7 @@ public sealed class TrayController : IDisposable
     // Teste a cada 5 min: a versao nova entra pouco depois de publicada, sem clique.
     private readonly DispatcherTimer _updateTimer = new() { Interval = AppInfo.IsTest ? TimeSpan.FromMinutes(5) : TimeSpan.FromHours(1) };
     private Velopack.UpdateInfo? _pendingUpdate;
-    private Forms.ToolStripMenuItem? _updateItem;
+    private readonly TrayMenu _menu = new();
     private bool _checkingUpdate;
     private bool _balloonIsUpdate;
 
@@ -115,7 +120,7 @@ public sealed class TrayController : IDisposable
         Motion.AppEnabled = settings.AnimationsEnabled;
         Motion.GameMode = settings.GameMode;
 
-        Theme.Apply(Theme.Parse(settings.Appearance), settings.GlassOpacity, settings.GlassBlur, settings.ColorMode);
+        Theme.Apply(settings);
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
         Theme.Changed += OnThemeChanged;
@@ -124,14 +129,19 @@ public sealed class TrayController : IDisposable
         {
             Icon = TrayIcon(TrayColor()),
             Visible = true,
-            ContextMenuStrip = BuildMenu(),
+            ContextMenuStrip = _menu,
         };
         _tray.MouseClick += (_, e) =>
         {
             if (e.Button == Forms.MouseButtons.Left) Panel.Toggle();
         };
         _tray.MouseMove += (_, _) => BeginTrayHover();
-        _tray.MouseDown += (_, _) => EndTrayHover();
+        FillMenu();
+        _tray.MouseDown += (_, e) =>
+        {
+            EndTrayHover();
+            if (e.Button == Forms.MouseButtons.Right) FillMenu(); // before the release that opens it
+        };
         _trayHoverTimer.Tick += (_, _) => TrackTrayHover();
         _chargeTimer.Tick += (_, _) => UpdateTrayVisual();
         ApplyGameAndHotkeys();
@@ -158,6 +168,9 @@ public sealed class TrayController : IDisposable
             _bluetoothTimer.Tick += (_, _) => RefreshLive(passive: false, bluetooth: true, notify: true);
             _bluetoothTimer.Interval = TimeSpan.FromSeconds(_settings.BluetoothPollingSeconds);
             _bluetoothTimer.Start();
+            _timedRead.Tick += (_, _) => ReadOnTimer();
+            _wakeLook.Tick += (_, _) => ReadOnMovement();
+            SyncTimedRead();
 
             try
             {
@@ -174,9 +187,9 @@ public sealed class TrayController : IDisposable
         {
             try
             {
-                // GitHub: so versoes publicadas e estaveis (prerelease: false), sem token (60 consultas/hora por IP, docs do GithubSource).
+                // GitHub: so versoes publicadas, as pre-releases tambem enquanto o Ohm e' 0.x (AppInfo.IsBeta), sem token (60 consultas/hora por IP, docs do GithubSource).
                 var updates = AppInfo.UpdateFeed.StartsWith("https://", StringComparison.Ordinal)
-                    ? new Velopack.UpdateManager(new Velopack.Sources.GithubSource(AppInfo.UpdateFeed, null, false))
+                    ? new Velopack.UpdateManager(new Velopack.Sources.GithubSource(AppInfo.UpdateFeed, null, AppInfo.IsBeta))
                     : new Velopack.UpdateManager(AppInfo.UpdateFeed);
                 if (updates.IsInstalled)
                 {
@@ -190,7 +203,6 @@ public sealed class TrayController : IDisposable
                 }
             }
             catch (Exception ex) { Log.Error("Atualizador", ex); }
-            if (_updateItem is not null) _updateItem.Visible = _updates is not null;
             if (_updates is not null) _panel?.SetUpdateStatus(L.T("Procurar atualização", "Check for updates"), true); // o painel nasce antes do atualizador
         }
 
@@ -279,7 +291,7 @@ public sealed class TrayController : IDisposable
     }
 
     private void ShowFoundInOnboarding(RefreshResult result) =>
-        _onboarding?.ShowFound(PanelView.MainRows(result.Devices, _settings.LowBatteryThreshold, DateTime.UtcNow), PanelView.Others(result.Devices).Count);
+        _onboarding?.ShowFound(PanelView.MainRows(result.Devices, _settings.LowBatteryThreshold, DateTime.UtcNow), PanelView.Others(result.Devices.Where(d => !d.Reading.NoBattery)).Count);
 
     /// <summary>"Mandar meu aparelho": Configuracoes e a apresentacao.</summary>
     public void ShowSendDevice()
@@ -306,6 +318,7 @@ public sealed class TrayController : IDisposable
             OthersExpanded = _othersExpanded, RecentDisconnects = _recentDisconnects, PendingHidConsent = _service.PendingHidConsent,
         };
         panel.SetHotkeyStatus(_hotkeyStatus);
+        panel.SetRates(_rates);
         panel.ReadHistory = ReadHistory;
         panel.ClearHistory = ClearHistory;
         panel.ExportHistory = ExportHistory;
@@ -344,8 +357,14 @@ public sealed class TrayController : IDisposable
             if (_updates is not null && _settings.AutoUpdateChecks) _updateTimer.Start();
             else _updateTimer.Stop();
             _bluetoothTimer.Interval = TimeSpan.FromSeconds(_settings.BluetoothPollingSeconds);
+            SyncTimedRead();
             if (_historyRecording && !_settings.HistoryEnabled && _history is { } history)
                 _historyWork = _historyWork.ContinueWith(_ => history.ReleaseCache(), TaskScheduler.Default);
+            if (_historyRecording != _settings.HistoryEnabled)
+            {
+                if (!_settings.HistoryEnabled) PublishRates(new());
+                else if (_last is { } current) RecordHistory(null, current);
+            }
             _historyRecording = _settings.HistoryEnabled;
         };
         if (_last is not null) panel.ShowResult(_last);
@@ -373,13 +392,14 @@ public sealed class TrayController : IDisposable
 
         bool wasVisible = old.IsVisible;
         bool inSettings = old.IsShowingSettings;
+        string settingsGroup = old.SettingsGroupKey;
         _othersExpanded = old.OthersExpanded;
         _panel = null;
         old.Close();
         if (wasVisible)
         {
             Panel.ShowNearTray();
-            if (inSettings) Panel.OpenSettings();
+            if (inSettings) Panel.OpenSettings(settingsGroup);
         }
     });
 
@@ -389,7 +409,7 @@ public sealed class TrayController : IDisposable
         if (e.Category is Microsoft.Win32.UserPreferenceCategory.General or Microsoft.Win32.UserPreferenceCategory.Color)
             _ui.BeginInvoke(() =>
             {
-                Theme.Apply(Theme.Parse(_settings.Appearance), _settings.GlassOpacity, _settings.GlassBlur, _settings.ColorMode);
+                Theme.Apply(_settings);
                 if (_last is not null) UpdateTrayIcon(_last);
                 else UpdateTrayVisual();
             });
@@ -427,39 +447,25 @@ public sealed class TrayController : IDisposable
         if (exited && _settings.AlertsEnabled && _last is { } result) EvaluateLowBattery(result);
     }
 
-    private Forms.ContextMenuStrip BuildMenu()
+    private void FillMenu()
     {
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add(L.T("Atualizar agora", "Refresh now"), null, (_, _) => BeginRefresh());
-        menu.Items.Add(L.T("Abrir painel", "Open panel"), null, (_, _) => Panel.ShowNearTray());
-        menu.Items.Add(L.T("Copiar resumo da bateria", "Copy battery summary"), null, (_, _) => CopyBatterySummary());
-        menu.Items.Add(new Forms.ToolStripSeparator());
+        var rows = PanelView.MainRows(_last?.Devices ?? [], _settings.LowBatteryThreshold, DateTime.UtcNow, _settings);
+        rows = rows.Select(row => row with { Remaining = _rates.TryGetValue(row.Key, out var rate) ? PanelView.Remaining(row, rate) : null }).ToList();
+        void OpenPanel() => Panel.ShowNearTray();
+        var exit = new List<TrayMenu.Command>();
+        if (_pendingUpdate is { } update)
+            exit.Add(new(L.T($"Reiniciar e atualizar para {update.TargetFullRelease.Version}", $"Restart and update to {update.TargetFullRelease.Version}"), Icons.Refresh, ApplyUpdate, Highlight: true));
+        else if (_updates is not null)
+            exit.Add(new(L.T("Procurar atualização", "Check for updates"), Icons.Info, () => CheckForUpdates(quiet: false)));
+        exit.Add(new(L.T("Sair", "Exit"), Icons.Close, Exit));
 
-        var autostartItem = new Forms.ToolStripMenuItem(L.T("Iniciar com o Windows", "Start with Windows"))
-        {
-            CheckOnClick = true,
-            Checked = Autostart.IsEnabled(),
-        };
-        autostartItem.Click += (_, _) =>
-        {
-            Autostart.Set(autostartItem.Checked);
-            autostartItem.Checked = Autostart.IsEnabled();
-        };
-        menu.Items.Add(autostartItem);
-
-        menu.Items.Add(L.T("Abrir pasta de dados", "Open data folder"), null, (_, _) => OpenDataFolder());
-
-        _updateItem = new Forms.ToolStripMenuItem(L.T("Procurar atualização", "Check for updates")) { Visible = false };
-        _updateItem.Click += (_, _) =>
-        {
-            if (_pendingUpdate is not null) ApplyUpdate();
-            else CheckForUpdates(quiet: false);
-        };
-        menu.Items.Add(_updateItem);
-
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(L.T("Sair", "Exit"), null, (_, _) => Exit());
-        return menu;
+        _menu.Fill(rows, OpenPanel,
+        [
+            new(L.T("Abrir painel", "Open panel"), Icons.Battery, OpenPanel),
+            new(L.T("Atualizar agora", "Refresh now"), Icons.Refresh, () => BeginRefresh()),
+            new(L.T("Copiar resumo da bateria", "Copy battery summary"), Icons.Copy, CopyBatterySummary),
+            new(L.T("Configurações", "Settings"), Icons.Sliders, () => { OpenPanel(); Panel.OpenSettings(); }),
+        ], exit);
     }
 
     private void CopyBatterySummary()
@@ -559,7 +565,8 @@ public sealed class TrayController : IDisposable
                 finally
                 {
                     _turns.EndFull();
-                    ResumeDeferredLive();
+                    SyncWakeLook();
+                    if (!StartPendingRefresh()) ResumeDeferredLive();
                 }
             });
         }, TaskScheduler.Default);
@@ -578,7 +585,51 @@ public sealed class TrayController : IDisposable
             return;
         }
 
-        Task.Run(() => _service.RefreshLive(previous, passive, bluetooth)).ContinueWith(task =>
+        RunLive(previous, () => _service.RefreshLive(previous, passive, bluetooth), notify, repaint: bluetooth);
+    }
+
+    private void SyncTimedRead()
+    {
+        if (_demo is not null || _safeStartup || _settings.AutoReadMinutes <= 0 || _settings.ListenOnly) { _timedRead.Stop(); SyncWakeLook(); return; }
+        var interval = TimeSpan.FromMinutes(_settings.AutoReadMinutes);
+        if (_timedRead.IsEnabled && _timedRead.Interval == interval) return;
+        _timedRead.Stop();
+        _timedRead.Interval = interval;
+        _timedRead.Start();
+        SyncWakeLook();
+    }
+
+    /// <summary>Follows the automatic refresh: off with it, and running only while a mouse is silent.</summary>
+    private void SyncWakeLook()
+    {
+        bool waiting = !_disposed && _timedRead.IsEnabled && _last is { } result && _service.HasSilentMouse(result);
+        if (waiting == _wakeLook.IsEnabled) return;
+        if (waiting) { _wakeLook.Start(); return; }
+        _wakeLook.Stop();
+        _wake.Reset();
+    }
+
+    private void ReadOnMovement()
+    {
+        if (_disposed || _last is not { } previous) return;
+        bool allowed = !Motion.GameMode && !_turns.IsLive && !Native.ForegroundIsFullscreen();
+        if (!_wake.ShouldRead(Native.CursorPos(), allowed, DateTime.UtcNow) || !_turns.TryStartLive()) return;
+        var interval = _timedRead.Interval;
+        RunLive(previous, () => _service.ReadKnown(previous, interval, DateTime.UtcNow, onlySilentMice: true), notify: false, repaint: false);
+    }
+
+    /// <summary>Never during a game or a full-screen app; the next turn comes by itself.</summary>
+    private void ReadOnTimer()
+    {
+        if (_disposed || _last is not { } previous || Motion.GameMode || Native.ForegroundIsFullscreen() || !_turns.TryStartLive()) return;
+        var interval = _timedRead.Interval;
+        RunLive(previous, () => _service.ReadKnown(previous, interval, DateTime.UtcNow), notify: false, repaint: false);
+    }
+
+    /// <summary>Runs a reading over the last result off the UI thread. The live turn is already taken.</summary>
+    private void RunLive(RefreshResult previous, Func<RefreshResult?> read, bool notify, bool repaint)
+    {
+        Task.Run(read).ContinueWith(task =>
         {
             var result = task.IsFaulted ? null : task.Result;
             _ui.BeginInvoke(() =>
@@ -587,7 +638,7 @@ public sealed class TrayController : IDisposable
                 {
                     // Uma leitura completa que terminou no meio tem precedencia.
                     if (result is not null && ReferenceEquals(_last, previous)) ApplyResult(result, notify);
-                    else if (bluetooth && ReferenceEquals(_last, previous))
+                    else if (repaint && ReferenceEquals(_last, previous))
                         UpdateTrayIcon(previous); // An unchanged reading can still become stale.
                 }
                 catch (Exception ex) { Log.Error("RefreshLive.Continue", ex); }
@@ -612,14 +663,17 @@ public sealed class TrayController : IDisposable
     private void EndLive()
     {
         _turns.EndLive();
-        if (_fullRefreshPending)
-        {
-            bool open = _openAfterPendingRefresh;
-            _fullRefreshPending = false;
-            _openAfterPendingRefresh = false;
-            if (BeginRefresh(open)) return;
-        }
-        ResumeDeferredLive();
+        SyncWakeLook();
+        if (!StartPendingRefresh()) ResumeDeferredLive();
+    }
+
+    /// <summary>The full reading that was asked for while another reading was running, if any.</summary>
+    private bool StartPendingRefresh()
+    {
+        if (!_fullRefreshPending) return false;
+        bool open = _openAfterPendingRefresh;
+        _fullRefreshPending = _openAfterPendingRefresh = false;
+        return BeginRefresh(open);
     }
 
     private void ResumeDeferredLive()
@@ -654,8 +708,8 @@ public sealed class TrayController : IDisposable
         if (_demo is null && result.FatalError is null)
         {
             RecordHistory(before, result);
-            if (notify && before is not null) AnnounceChanges(before, result);
-            if (before is not null) AnnounceCharging(before, result);
+            if ((notify || result.PowerChanged.Count > 0) && before is not null) AnnounceChanges(before, result);
+            RemindToUnplug(result, before is null ? [] : AnnounceCharging(before, result));
             if (_settings.AlertsEnabled) EvaluateLowBattery(result);
             NoteDevicesSeen(result);
         }
@@ -719,25 +773,32 @@ public sealed class TrayController : IDisposable
         foreach (var device in result.Devices)
         {
             if (!device.IsSupported || !device.IsConnected || _settings.PreferencesFor(device.Key)?.ExcludeFromHistory == true) continue;
-            var reading = device.Reading;
-            bool fresh = reading.Status == ReadingStatus.Ok && !reading.InvalidReportedPercent &&
-                reading.EffectiveObservedUtc <= now && now - reading.EffectiveObservedUtc <= PanelView.StaleAfter;
-            DateTime? connected = previous is not null && !previous.Contains(device.Key) ? now : null;
-            BatterySample? sample = fresh && reading.Percent is >= 0 and <= 100
-                ? new BatterySample(reading.EffectiveObservedUtc, reading.Percent.Value,
-                    reading.ConfirmedCharging ? true : reading.ChargingStateKnown ? false : null, connected.HasValue)
-                : null;
-            if (connected.HasValue || fresh)
-                observations.Add(new HistoryObservation(device.Key, connected, fresh ? reading.EffectiveObservedUtc : null, sample));
+            bool justConnected = previous is not null && !previous.Contains(device.Key);
+            if (BatteryHistory.Observe(device, justConnected, now) is { } observation) observations.Add(observation);
         }
         var history = History;
         var cutoff = now.AddDays(-_settings.HistoryRetentionDays);
+        var keys = result.Devices.Where(d => d.IsConnected && _settings.PreferencesFor(d.Key)?.ExcludeFromHistory != true).Select(d => d.Key).ToList();
         _historyWork = _historyWork.ContinueWith(_ =>
         {
-            try { history.Record(observations, cutoff); }
+            try
+            {
+                history.Record(observations, cutoff);
+                PublishRates(history.Rates(keys, now));
+            }
             catch (Exception ex) { Log.Error("RecordHistory", ex); }
         }, TaskScheduler.Default);
     }
+
+    private Dictionary<string, BatteryRates> _rates = new();
+
+    /// <summary>From the history thread to the panel. An answer that arrives after recording was turned off is dropped.</summary>
+    private void PublishRates(Dictionary<string, BatteryRates> rates) => _ui.BeginInvoke(() =>
+    {
+        if (_disposed) return;
+        _rates = _settings.HistoryEnabled ? rates : new();
+        _panel?.SetRates(_rates);
+    });
 
     private Task<DeviceHistory> ReadHistory(string key)
     {
@@ -754,7 +815,7 @@ public sealed class TrayController : IDisposable
     private Task ClearHistory()
     {
         var history = History;
-        return _historyWork = _historyWork.ContinueWith(_ => history.Clear(), TaskScheduler.Default);
+        return _historyWork = _historyWork.ContinueWith(_ => { history.Clear(); PublishRates(new()); }, TaskScheduler.Default);
     }
 
     private Task<string> ExportHistory()
@@ -801,7 +862,7 @@ public sealed class TrayController : IDisposable
 
     private void BeginTrayHover()
     {
-        if (_panel?.IsVisible == true || _tray.ContextMenuStrip?.Visible == true) return;
+        if (_panel?.IsVisible == true || _menu.Visible) return;
         var (x, y) = Native.CursorPos();
         _trayHoverPoint = (x, y);
         if (_trayHoverTimer.IsEnabled)
@@ -817,7 +878,7 @@ public sealed class TrayController : IDisposable
     private void TrackTrayHover()
     {
         var (x, y) = Native.CursorPos();
-        if (!StillHovering(_trayHoverRect, _trayHoverPoint, (x, y)) || !_tray.Visible || _tray.ContextMenuStrip?.Visible == true)
+        if (!StillHovering(_trayHoverRect, _trayHoverPoint, (x, y)) || !_tray.Visible || _menu.Visible)
         {
             EndTrayHover();
             return;
@@ -901,7 +962,7 @@ public sealed class TrayController : IDisposable
                 if (!_disposed) _ui.BeginInvoke(new Action(UpdateTaskbarIndicator));
             };
         }
-        _indicator.Update(rows, options);
+        _indicator?.Update(rows, options);
         if (created) LogMemory("strip created");
     }
 
@@ -953,9 +1014,10 @@ public sealed class TrayController : IDisposable
 
     private System.Drawing.Icon TrayIcon(int rgb, int? percent = null)
     {
-        var key = (TrayIconFactory.SmallIconSize, rgb, percent);
+        int? level = percent is null ? TrayIconFactory.Level(_trayBattery.Minimum, _trayBattery.Charging) : null;
+        var key = (TrayIconFactory.SmallIconSize, rgb, percent, level);
         if (!_trayIcons.TryGetValue(key, out var icon))
-            _trayIcons[key] = icon = TrayIconFactory.Create(rgb, key.Item1, percent);
+            _trayIcons[key] = icon = TrayIconFactory.Create(rgb, key.Item1, percent, level);
         return icon;
     }
 
@@ -1083,7 +1145,8 @@ public sealed class TrayController : IDisposable
         {
             if (DeferNotifications()) break;
             var d = _last?.Devices.FirstOrDefault(x => string.Equals(x.Key, key, StringComparison.OrdinalIgnoreCase));
-            Announce(new Notice(key, d?.DisplayName ?? "Aparelho", d?.Kind ?? DeviceKind.Generic, NoticeKind.Connected));
+            Announce(new Notice(key, d?.DisplayName ?? "Aparelho", d?.Kind ?? DeviceKind.Generic,
+                d is { IsConnected: false } ? NoticeKind.Disconnected : NoticeKind.Connected)); // receiver plugged in, headset off
         }
         _pendingReading.Clear();
     }
@@ -1099,7 +1162,7 @@ public sealed class TrayController : IDisposable
         // Todo aparelho que conectou, ate sem suporte: sem aviso parecia que o app nao viu.
         foreach (var d in now.Values.Where(d => d.IsConnected))
         {
-            if (_service.IsCableSideEffect(d.HardwareId))
+            if (!after.PowerChanged.Contains(d.Key) && _service.IsCableSideEffect(d.HardwareId))
             {
                 // The charging cable makes Windows add/remove HID interfaces; that is not a connection.
                 _pendingReading.Remove(d.Key);
@@ -1128,7 +1191,7 @@ public sealed class TrayController : IDisposable
         foreach (var o in old.Values.Where(o => o.IsConnected))
         {
             if ((now.TryGetValue(o.Key, out var n) && n.IsConnected) || arrived.Contains(o.Key)) continue;
-            if (_service.IsCableSideEffect(o.HardwareId))
+            if (!after.PowerChanged.Contains(o.Key) && _service.IsCableSideEffect(o.HardwareId))
             {
                 Log.Write($"Aviso de desconexao ignorado (efeito do cabo de carga): {o.Key}.");
                 continue;
@@ -1142,8 +1205,10 @@ public sealed class TrayController : IDisposable
     /// Bluetooth guarda o ultimo valor congelado ate o aparelho mandar outro:
     /// valor com carimbo de mais de 5 minutos, na hora de conectar, e' "sem dado".
     /// </summary>
-    private void AnnounceCharging(RefreshResult before, RefreshResult after)
+    /// <returns>The devices whose "fully charged" notice was shown now.</returns>
+    private HashSet<string> AnnounceCharging(RefreshResult before, RefreshResult after)
     {
+        var saidFull = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var previous = before.Devices.Where(d => d.IsConnected).DistinctBy(d => d.Key, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(d => d.Key, StringComparer.OrdinalIgnoreCase);
         var now = DateTime.UtcNow;
@@ -1152,11 +1217,31 @@ public sealed class TrayController : IDisposable
             if (!previous.TryGetValue(device.Key, out var old) || !BatteryAlertPolicy.HasFreshReading(device, now)) continue;
             if (device.Reading.ConfirmedCharging && !old.Reading.ConfirmedCharging)
                 AnnounceCharge(device);
-            else if (old.Reading.ConfirmedCharging && device.Reading.Percent == 100 &&
-                device.Reading.ChargeText == L.T("carga completa", "fully charged"))
-                Announce(new Notice(device.Key, device.DisplayName, device.Kind, NoticeKind.ChargeComplete, Percent: 100));
             else if (old.Reading.ConfirmedCharging && device.Reading.ChargingStateKnown && !device.Reading.ConfirmedCharging)
-                Announce(new Notice(device.Key, device.DisplayName, device.Kind, NoticeKind.ChargeStopped, Percent: device.Reading.Percent));
+            {
+                // Most devices only say "not charging" when they are full: at 100 % after a charge that is what it means.
+                bool full = device.Reading.Percent == 100 || device.Reading.ChargeText == L.T("carga completa", "fully charged");
+                bool shown = Announce(new Notice(device.Key, device.DisplayName, device.Kind,
+                    full ? NoticeKind.ChargeComplete : NoticeKind.ChargeStopped, Percent: device.Reading.Percent));
+                if (full && shown) saidFull.Add(device.Key);
+            }
+        }
+        return saidFull;
+    }
+
+    private readonly ChargeReminder _chargeReminder = new();
+
+    private void RemindToUnplug(RefreshResult result, HashSet<string> saidFull)
+    {
+        if (!_settings.ChargeReminderEnabled) { _chargeReminder.Clear(); return; }
+        _chargeReminder.KeepOnly(result.Devices.Where(d => d.IsConnected).Select(d => d.Key));
+        var now = DateTime.UtcNow;
+        bool canShow = !DeferNotifications() && !NotificationsMuted();
+        foreach (var device in result.Devices)
+        {
+            if (_chargeReminder.Due(device, now, _settings.ChargeReminderLevel, canShow, saidFull.Contains(device.Key)) &&
+                device.Reading.Percent is int percent)
+                Announce(new Notice(device.Key, device.DisplayName, device.Kind, NoticeKind.Unplug, $"{percent}%", Percent: percent));
         }
     }
 
@@ -1183,7 +1268,7 @@ public sealed class TrayController : IDisposable
         if (!_settings.AskAllowedDevices.Contains(consentKey, StringComparer.OrdinalIgnoreCase))
             _settings.AskAllowedDevices = [.. _settings.AskAllowedDevices, consentKey];
         _settings.Save();
-        BeginRefresh();
+        if (!BeginRefresh()) _fullRefreshPending = true; // the reading that is running started without this permission
     }
 
     /// <summary>Onde o aviso aparece: "widget", "windows" ou "off". Bateria baixa tem a chave propria.</summary>
@@ -1201,24 +1286,27 @@ public sealed class TrayController : IDisposable
         if (!enabled) return "off";
         string place = _settings.NotifyPlace;
         if (what == NoticeKind.Low) { if (!_settings.AlertsEnabled) return "off"; if (place == "off") place = "windows"; }
+        if (what == NoticeKind.Unplug) { if (!_settings.ChargeReminderEnabled) return "off"; if (place == "off") place = "windows"; } // has its own switch, like low battery
         if (place == "widget" && (_safeStartup || !_settings.WidgetEnabled || _widget?.CanNotify == false ||
             Native.ForegroundIsFullscreen(_widget))) place = "windows";
         return place;
     }
 
-    private void Announce(Notice n)
+    /// <returns>False when nothing was shown: switched off, muted, or a game or full screen is in front.</returns>
+    private bool Announce(Notice n)
     {
         var preference = _settings.PreferencesFor(n.Key);
-        if (preference?.MuteNotifications == true && n.What != NoticeKind.Consent) return;
+        if (preference?.MuteNotifications == true && n.What != NoticeKind.Consent) return false;
         if (preference is not null) n = n with { Name = preference.Name ?? n.Name, Kind = preference.Category ?? n.Kind };
         string place = EffectivePlace(n.What);
-        if (place == "off" || DeferNotifications(n.Critical) || NotificationsMuted() || (n.Critical && !_settings.NotifyCritical)) return;
+        if (place == "off" || DeferNotifications(n.Critical) || NotificationsMuted() || (n.Critical && !_settings.NotifyCritical)) return false;
         if (n.What == NoticeKind.Low) CountLowAlert(n.What);
         Log.Write($"Aviso ({place}): {n.Name} {n.What} {n.Value ?? "sem dado"}.");
-        if (place == "widget") { Widget.Notify(n); return; }
+        if (place == "widget") { Widget.Notify(n); return true; }
         var (title, text) = n.Balloon;
         ShowBalloon(title, text, n.Low ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info, silent: true);
         if (_settings.NotifySound && n.Sound is { } c) Sounds.Play(c);
+        return true;
     }
 
     private bool DeferNotifications(bool critical = false) => Motion.GameMode
@@ -1289,7 +1377,6 @@ public sealed class TrayController : IDisposable
 
             // Canal de teste: troca sozinho, sem esperar o clique (pedido do dono
             // em 2026-11-03). Volta quieto pelo --startup, como no login.
-            if (_updateItem is not null) _updateItem.Text = L.T($"Reiniciar e atualizar para {version}", $"Restart and update to {version}");
             _panel?.SetUpdateStatus(L.T($"Reiniciar e atualizar para {version}", $"Restart and update to {version}"), true);
             ShowBalloon(L.T("Atualização pronta", "Update ready"), L.T($"{AppInfo.Name} {version}: clique aqui para reiniciar e atualizar.", $"{AppInfo.Name} {version}: click here to restart and update."), Forms.ToolTipIcon.Info);
             _balloonIsUpdate = true;
@@ -1353,6 +1440,8 @@ public sealed class TrayController : IDisposable
         Theme.Changed -= OnThemeChanged;
         _service.LiveValueChanged -= OnLiveValueChanged;
         _bluetoothTimer.Stop();
+        _timedRead.Stop();
+        _wakeLook.Stop();
         _chargeTimer.Stop();
         _gameTimer.Stop();
         _panelIdle.Stop();
@@ -1376,6 +1465,7 @@ public sealed class TrayController : IDisposable
             catch (Exception ex) { Log.Error("FlushHistory", ex); }
         }
         try { _tray.Dispose(); } catch { }
+        try { _menu.Dispose(); } catch { }
         try { _panel?.Close(); } catch { }
         try { _indicator?.Close(); } catch { }
         try { _desktopWidget?.Close(); } catch { }

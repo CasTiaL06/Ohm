@@ -47,6 +47,7 @@ Kullanıcılar Actions'a girmez; Setup ve Portable dosyaları Release sayfasın�
 
 ## Notlar
 - Uygulama içi güncelleme, yalnızca release'in üretildiği depodaki **yayımlanmış kararlı** sürümleri görür. Depo özel (private) kaldığı sürece uygulama güncellemeleri okuyamaz; güncelleme istiyorsanız depoyu siz herkese açık yapmalısınız (Settings → General → Danger Zone). Bunu sizin yerinize yapmam.
+- `SECURITY.md`, güvenlik açığı bildirimlerini GitHub'ın gizli formuna yönlendirir. Form, depo herkese açıkken Settings → Advanced Security → **Private vulnerability reporting** → Enable ile açılır; kapalıysa "Report a vulnerability" düğmesi görünmez.
 - Görev çubuğu sorunları gerçek Windows'ta doğrulanmadan kararlı `v1.0.0` yayımlamayın.
 - Paketler kod imzalı değildir; SmartScreen uyarısı beklenir.
 - **Release iş akışı "Tag version … does not match" hatası verirse:** etiket numarası `Directory.Build.props` ve `CHANGELOG.md` ile aynı değil demektir. Etiketi silmek yerine sürümü bir artırın (örn. `0.1.2`), üçünü de aynı numarayla güncelleyip push edin ve yeni etiketi oluşturun. Hatalı etiket kalsa da zarar vermez.

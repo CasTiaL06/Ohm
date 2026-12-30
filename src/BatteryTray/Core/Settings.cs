@@ -10,7 +10,7 @@ public sealed class Settings
 
     internal DevicePreferences? PreferencesFor(string key) =>
         DevicePreferences.GetValueOrDefault(key) ?? DevicePreferences.GetValueOrDefault(ReadingService.ModelKey(key));
-    public bool HistoryEnabled { get; set; }
+    public bool HistoryEnabled { get; set; } = true;
     public int HistoryRetentionDays { get; set; } = 30;
     public string? PanelHotkey { get; set; } = "Ctrl+Alt+B";
     public string? RefreshHotkey { get; set; }
@@ -21,6 +21,8 @@ public sealed class Settings
     public bool SilentWindowsStartup { get; set; } = true;
     public bool AnimationsEnabled { get; set; } = true;
     public string ColorMode { get; set; } = "system";
+    /// <summary>"default" (the color of the chosen appearance), "windows" or "#RRGGBB".</summary>
+    public string AccentColor { get; set; } = "default";
     public bool CompactPanel { get; set; }
     public int PanelFontSize { get; set; } = 14;
     public bool AutoUpdateChecks { get; set; } = true;
@@ -36,6 +38,8 @@ public sealed class Settings
     public int? DesktopWidgetY { get; set; }
     public string PollingMode { get; set; } = "balanced";
     public int CustomPollingSeconds { get; set; } = 60;
+    /// <summary>Minutes between timed battery readings of devices that must be asked; 0 = off.</summary>
+    public int AutoReadMinutes { get; set; } = 5;
     public bool ChargingDevicesFirst { get; set; }
     public int DisconnectedVisibleMinutes { get; set; }
     internal int BluetoothPollingSeconds => PollingMode switch
@@ -58,6 +62,9 @@ public sealed class Settings
     public bool NotifyChargeStopped { get; set; } = true;
     public bool NotifyChargeComplete { get; set; } = true;
     public bool NotifyCritical { get; set; } = true;
+    /// <summary>Remind to unplug at a level. Off by default; one level for every device.</summary>
+    public bool ChargeReminderEnabled { get; set; }
+    public int ChargeReminderLevel { get; set; } = 80;
     public bool NotificationsMuted { get; set; }
     public int? QuietStartMinute { get; set; }
     public int? QuietEndMinute { get; set; }
@@ -203,32 +210,55 @@ public sealed class Settings
         LastVersion = current.LastVersion;
         DevicesSeen = current.DevicesSeen.ToList();
         LowAlerts = current.LowAlerts;
-        AppPaths.EnsureDir();
-        AppPaths.WriteAtomic(AppPaths.SettingsFile, JsonSerializer.Serialize(this, Options));
+        Write();
     }
 
     private sealed record SettingsBackup(int Version, Settings Preferences);
 
     public static Settings Load()
     {
-        try
+        for (int attempt = 1; ; attempt++)
         {
-            if (File.Exists(AppPaths.SettingsFile))
+            try
             {
+                if (!File.Exists(AppPaths.SettingsFile)) return new Settings();
                 var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(AppPaths.SettingsFile));
-                if (s is not null) return Normalize(s);
+                return s is null ? new Settings() : Normalize(s);
+            }
+            catch (IOException) when (attempt < 20) { Thread.Sleep(100); } // another program (backup, antivirus) has it open for a moment
+            catch (Exception ex)
+            {
+                Log.Error("Settings.Load", ex);
+                _unread = true;
+                return new Settings();
             }
         }
-        catch (Exception ex) { Log.Error("Settings.Load", ex); }
-        return new Settings();
+    }
+
+    /// <summary>The stored file could not be read: it is kept under another name before anything is written over it.</summary>
+    private static bool _unread;
+
+    private void Write()
+    {
+        AppPaths.EnsureDir();
+        if (_unread && File.Exists(AppPaths.SettingsFile))
+        {
+            string aside = AppPaths.Aside(AppPaths.SettingsFile);
+            File.Copy(AppPaths.SettingsFile, aside, overwrite: true); // if this fails too, nothing is overwritten
+            Log.Write($"The settings that could not be read are kept in {Path.GetFileName(aside)}.");
+        }
+        _unread = false;
+        AppPaths.WriteAtomic(AppPaths.SettingsFile, JsonSerializer.Serialize(this, Options));
     }
 
     private static Settings Normalize(Settings s)
     {
         s.LowBatteryThreshold = Math.Clamp(s.LowBatteryThreshold, 1, 99);
+        s.ChargeReminderLevel = Math.Clamp(s.ChargeReminderLevel, 50, 95);
         s.GlassOpacity = Math.Clamp(s.GlassOpacity, 20, 95);
         s.WidgetOffset = Math.Clamp(double.IsFinite(s.WidgetOffset) ? s.WidgetOffset : 0.44, 0, 1);
         s.WidgetHandleColor = HandleColor(s.WidgetHandleColor);
+        if (s.AccentColor is not ("default" or "windows") && !IsHexColor(s.AccentColor)) s.AccentColor = "default";
         s.TaskbarIndicator ??= new TaskbarIndicatorSettings();
         s.TaskbarIndicator.Normalize();
         s.HistoryRetentionDays = Math.Clamp(s.HistoryRetentionDays, 7, 90);
@@ -236,6 +266,7 @@ public sealed class Settings
         s.DesktopWidgetScale = Math.Clamp(s.DesktopWidgetScale, 75, 150);
         if (s.QuietStartMinute is < 0 or >= 1440) s.QuietStartMinute = null;
         if (s.QuietEndMinute is < 0 or >= 1440) s.QuietEndMinute = null;
+        s.AutoReadMinutes = s.AutoReadMinutes <= 0 ? 0 : Math.Min(s.AutoReadMinutes, 60);
         s.CustomPollingSeconds = Math.Clamp(s.CustomPollingSeconds, 15, 600);
         s.DisconnectedVisibleMinutes = Math.Clamp(s.DisconnectedVisibleMinutes, 0, 15);
         if (s.PollingMode is not ("performance" or "balanced" or "fast" or "custom")) s.PollingMode = "balanced";
@@ -264,16 +295,14 @@ public sealed class Settings
     /// <summary>O settings.json pode ser editado a mao: valor estranho volta para a cor do app.</summary>
     public static string HandleColor(string? value) =>
         value is "joule" or "windows" or "white" or "neutral"
-        || (value is { Length: 7 } && value[0] == '#' && value[1..].All(Uri.IsHexDigit))
-            ? value : "joule";
+        || IsHexColor(value)
+            ? value! : "joule";
+
+    private static bool IsHexColor(string? value) => value is { Length: 7 } && value[0] == '#' && value[1..].All(Uri.IsHexDigit);
 
     public void Save()
     {
-        try
-        {
-            AppPaths.EnsureDir();
-            AppPaths.WriteAtomic(AppPaths.SettingsFile, JsonSerializer.Serialize(this, Options));
-        }
+        try { Write(); }
         catch (Exception ex) { Log.Error("Settings.Save", ex); }
     }
 }

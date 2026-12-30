@@ -10,12 +10,14 @@ internal sealed class DeviceHistoryWindow : Window
     private readonly BatteryChart _chart = new() { Height = 145, Margin = new Thickness(0, 10, 0, 8) };
     private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap, LineHeight = 22 };
     private readonly TextBlock _sessions = new() { TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
+    private readonly BatteryRates? _rates;   // the ones of the panel, so that both say the same time left
     private DeviceHistory? _history;
     private int _days = 1;
     private bool _closed;
 
-    public DeviceHistoryWindow(PanelWindow owner, string name, DeviceEntry device, Settings settings, Func<Task<DeviceHistory>> load)
+    public DeviceHistoryWindow(PanelWindow owner, string name, DeviceEntry device, Settings settings, Func<Task<DeviceHistory>> load, BatteryRates? rates)
     {
+        _rates = rates;
         Title = name;
         Width = 432;
         var root = SettingsDialog.Build(this, owner);
@@ -56,8 +58,18 @@ internal sealed class DeviceHistoryWindow : Window
         }
         chartBody.Children.Add(new Border { Style = (Style)owner.FindResource("SegmentTrack"), Child = periods });
         chartBody.Children.Add(_chart);
-        chartBody.Children.Add(new TextBlock { Text = T("Lavender: usage · turquoise: charging · grey: unknown"),
-            Style = (Style)owner.FindResource("Caption"), TextWrapping = TextWrapping.Wrap });
+        // Dots in the colors of the chart: the accent color can be any, so no color is named.
+        var legend = new WrapPanel();
+        foreach (var (color, label) in new[] { ("Accent.Text", "Usage"), ("Charge.Light", "Charging"), ("Text.Secondary", "Unknown") })
+        {
+            var dot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Margin = new Thickness(0, 1, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+            dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, color);
+            var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 16, 0) };
+            item.Children.Add(dot);
+            item.Children.Add(new TextBlock { Text = T(label), Style = (Style)owner.FindResource("Caption"), VerticalAlignment = VerticalAlignment.Center });
+            legend.Children.Add(item);
+        }
+        chartBody.Children.Add(legend);
         body.Children.Add(SettingsDialog.Card(owner, chartBody, new Thickness(12)));
         var stats = new StackPanel();
         stats.Children.Add(_summary);
@@ -66,12 +78,19 @@ internal sealed class DeviceHistoryWindow : Window
         statsCard.Margin = new Thickness(0, 10, 0, 0);
         body.Children.Add(statsCard);
         _summary.Text = T("Loading battery history…");
+        var loading = Start(load);
+        if (loading.IsCompletedSuccessfully)
+        {
+            _history = loading.Result;
+            Render(device); // before the first layout, so the window does not grow after it appeared
+        }
         Closed += (_, _) => _closed = true;
         Loaded += async (_, _) =>
         {
+            if (_history is not null) return;
             try
             {
-                _history = await load();
+                _history = await loading;
                 if (!_closed) Render(device);
             }
             catch (Exception ex)
@@ -82,6 +101,8 @@ internal sealed class DeviceHistoryWindow : Window
         };
     }
 
+    private static async Task<DeviceHistory> Start(Func<Task<DeviceHistory>> load) => await load();
+
     private void Render(DeviceEntry device)
     {
         if (_history is not { } history) return;
@@ -91,27 +112,17 @@ internal sealed class DeviceHistoryWindow : Window
         _chart.Update(samples, start, now);
         var lastCharge = history.Samples.LastOrDefault(sample => sample.Charging == true)?.At;
         var lastReading = device.LastSuccessfulReadingUtc(history.LastReading);
-        var lines = new List<string>
-        {
-            $"{T("Last observed charge")} · {Date(lastCharge)}",
-            $"{T("Last detected connection")} · {Date(history.LastConnection)}",
-            $"{T("Last successful reading")} · {Date(lastReading)}",
-        };
+        // Only what is known: a row with a dash says nothing.
+        var lines = new List<string>();
+        if (_rates is { } rates && PanelView.Remaining(PanelView.Row(device, 0, now), rates) is { Length: > 0 } remaining)
+            lines.Add(char.ToUpper(remaining[0]) + remaining[1..]);
+        if (BatteryHistory.Rate(samples, false) is { } usage) lines.Add($"{T("Average consumption")} · {usage:0.0}{T("% / h")}");
+        if (lines.Count == 0) lines.Add(T("Collecting more data"));
         if (samples.Length > 0)
             lines.Add($"{T("Minimum / maximum")} · {samples.Min(sample => sample.Percent)}% / {samples.Max(sample => sample.Percent)}%");
-        double? usage = BatteryHistory.Rate(samples, false), charging = BatteryHistory.Rate(samples, true);
-        lines.Add($"{T("Average consumption")} · {(usage is double rate ? $"{rate:0.0}% / h" : T("Collecting more data"))}");
-        if (device.Reading.Status == ReadingStatus.Ok && !device.Reading.InvalidReportedPercent && device.Reading.Percent is int percent &&
-            now - device.Reading.EffectiveObservedUtc <= PanelView.StaleAfter)
-        {
-            if (device.Reading.ConfirmedCharging)
-                lines.Add($"{T("Estimated time to full")} · {Estimate(charging, 100 - percent)}");
-            else if (device.Reading.ChargingStateKnown)
-                lines.Add($"{T("Estimated time remaining")} · {Estimate(usage, percent)}");
-            else
-                lines.Add(T("Collecting more data"));
-        }
-        else lines.Add(T("Collecting more data"));
+        if (lastReading is not null) lines.Add($"{T("Last successful reading")} · {Date(lastReading)}");
+        if (lastCharge is not null) lines.Add($"{T("Last observed charge")} · {Date(lastCharge)}");
+        if (history.LastConnection is not null) lines.Add($"{T("Last detected connection")} · {Date(history.LastConnection)}");
         _summary.Text = string.Join(Environment.NewLine, lines);
 
         var sessions = new List<string>();
@@ -128,8 +139,6 @@ internal sealed class DeviceHistoryWindow : Window
 
     private static string Date(DateTime? utc) => utc?.ToLocalTime().ToString("g") ?? "—";
     private static string T(string label) => L.T(label, label);
-    private static string Estimate(double? rate, int percent) =>
-        rate is > 0 ? $"≈ {percent / rate.Value:0.0} h" : T("Collecting more data");
 
     private sealed class BatteryChart : FrameworkElement
     {

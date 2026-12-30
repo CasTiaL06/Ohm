@@ -44,11 +44,35 @@ internal static class SettingsDialog
         {
             owner.DimBehindDialog(true);
             if (!Motion.Enabled) return;
-            Motion.Run(surface, UIElement.OpacityProperty, 0, 1, 150, Motion.Out);
+            Motion.Run(surface, UIElement.OpacityProperty, 0, 1, 90, Motion.Out); // short: two texts on top of each other are hard to look at
             Motion.Run(scale, ScaleTransform.ScaleXProperty, 0.97, 1, 170, Motion.Out);
             Motion.Run(scale, ScaleTransform.ScaleYProperty, 0.97, 1, 170, Motion.Out);
         };
-        dialog.Closed += (_, _) => owner.DimBehindDialog(false);
+        // Leaving: dialog and dimming fade together, then the window really closes. WPF forgets DialogResult when a
+        // close is cancelled, so it is kept here; a second close during the fade changes nothing.
+        bool leaving = false, faded = false, closed = false;
+        dialog.Closing += (_, e) =>
+        {
+            if (faded || !Motion.Enabled || !dialog.IsVisible) return;
+            e.Cancel = true;
+            if (leaving) return;
+            leaving = true;
+            bool? result = dialog.DialogResult;
+            surface.IsHitTestVisible = false;
+            owner.DimBehindDialog(false);
+            Motion.Run(surface, UIElement.OpacityProperty, null, 0, 110, Motion.Out, () =>
+            {
+                faded = true;
+                if (closed) return; // Ohm itself is closing and did not wait
+                if (result is bool value) dialog.DialogResult = value;
+                else dialog.Close();
+            });
+        };
+        dialog.Closed += (_, _) =>
+        {
+            closed = true;
+            owner.DimBehindDialog(false);
+        };
 
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
         DockPanel.SetDock(header, Dock.Top);
@@ -56,6 +80,7 @@ internal static class SettingsDialog
         string closeLabel = L.T("Close", "Close");
         var close = new Button { Content = "×", FontSize = 20, Style = (Style)owner.FindResource("PanelAction"),
             ToolTip = closeLabel, IsCancel = true, Focusable = true, Margin = new Thickness(8, 0, 0, 0) };
+        close.SetResourceReference(Control.ForegroundProperty, "Text.Primary");   // a button does not inherit it: the cross was black on dark
         System.Windows.Automation.AutomationProperties.SetName(close, closeLabel);
         close.Click += (_, _) => dialog.Close();
         DockPanel.SetDock(close, Dock.Right);

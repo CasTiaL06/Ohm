@@ -14,6 +14,9 @@ public sealed class RefreshResult
     /// <summary>Chaves que uma leitura de conexao acabou de ler: o aviso diz "conectou" mesmo se a linha ja existia (controle que foi para o cabo).</summary>
     public IReadOnlyCollection<string> Arrived { get; init; } = Array.Empty<string>();
 
+    /// <summary>Rows whose device said by itself that it was switched on or off. Not a USB change, so the cable rule does not apply to them.</summary>
+    internal IReadOnlyCollection<string> PowerChanged { get; init; } = Array.Empty<string>();
+
     internal RefreshResult KeepPreviousOnFailure(RefreshResult? previous)
     {
         if (FatalError is null || previous is null)
@@ -32,8 +35,8 @@ public sealed class RefreshResult
 /// Orquestra uma leitura. SOB DEMANDA apenas: chamado na abertura do app, no
 /// login do Windows, no botao Atualizar e (desde 2026-11-10) quando o Windows
 /// avisa que um aparelho conectou -- ai so o que entrou, uma vez (ReadArrived).
-/// Nao existe timer nem laco de fundo nesta classe -- por decisao de projeto,
-/// nao por esquecimento.
+/// A varredura completa nunca roda em timer. A unica leitura por tempo e' a
+/// ReadKnown (2026-12-22), que so pergunta a bateria de quem ja respondeu.
 /// </summary>
 public sealed class ReadingService : IDisposable
 {
@@ -111,10 +114,10 @@ public sealed class ReadingService : IDisposable
                 .Concat(btEntries)
                 .ToList();
             if (bluetooth) RemoveBluetoothDuplicates(devices);
-            ApplyChargeEvents(devices);
+            var powerChanged = ApplyAnnouncements(devices);
             devices.Sort(CompareForDisplay);
 
-            return new RefreshResult { Devices = devices, WhenUtc = previous.WhenUtc, FatalError = previous.FatalError };
+            return new RefreshResult { Devices = devices, WhenUtc = previous.WhenUtc, FatalError = previous.FatalError, PowerChanged = powerChanged };
         }
         catch (Exception ex)
         {
@@ -145,6 +148,8 @@ public sealed class ReadingService : IDisposable
             var fresh = paths.Where(p => !known.Contains(p)).Select(HidInventory.Describe).OfType<HidCollection>().ToList();
             if (fresh.Count == 0) return null;
             HidRequest.NewReading(_settings.ListenOnly, _settings.AskAllowedDevices);
+            _timedMisses.Clear();
+            _silent = new(StringComparer.OrdinalIgnoreCase);
             Log.Write($"Conexao: {fresh.Count} colecoes novas ({string.Join(", ", fresh.Select(c => c.HardwareId).Distinct())}).");
 
             var all = _lastCollections.Concat(fresh).ToList();
@@ -313,6 +318,113 @@ public sealed class ReadingService : IDisposable
         finally { FinishReading(); }
     }
 
+    /// <summary>A device that did not answer is asked ever more rarely, up to this.</summary>
+    internal static readonly TimeSpan LongestTimedWait = TimeSpan.FromMinutes(15);
+
+    private readonly Dictionary<string, (int Misses, DateTime NextUtc)> _timedMisses = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The timed reading (Settings.AutoReadMinutes; asked for by the owner on 2026-12-22, before that only a person
+    /// or Windows started a reading). It is deliberately much less than <see cref="Refresh"/>: no HID scan (the scan
+    /// asks every device for strings), only devices whose value is already on the list, one normal battery question
+    /// through <see cref="HidRequest"/>. A device that does not answer keeps its last value, which ages on screen as
+    /// always, and is asked half as often each time. Passive listeners and Bluetooth are live without this.
+    /// Null = nothing new, "listen only" is on, or another reading is running.
+    /// </summary>
+    /// <param name="onlySilentMice">The pointer just moved (<see cref="WakeRead"/>): ask only the mice that did not answer, without waiting for their turn.</param>
+    public RefreshResult? ReadKnown(RefreshResult previous, TimeSpan interval, DateTime nowUtc, bool onlySilentMice = false)
+    {
+        if (_disposed || _settings.ListenOnly || !_oneAtATime.Wait(0)) return null;
+        try
+        {
+            foreach (var gone in _timedMisses.Keys.Where(k => !previous.Devices.Any(d => d.ShowsBattery && string.Equals(d.Key, k, StringComparison.OrdinalIgnoreCase))).ToList())
+                _timedMisses.Remove(gone);
+            var due = onlySilentMice ? previous.Devices.Where(IsSilentMouse).ToList() : previous.Devices.Where(d => d.ShowsBattery &&
+                (!_timedMisses.TryGetValue(d.Key, out var miss) || nowUtc >= miss.NextUtc)).ToList();
+            var replaced = new Dictionary<string, DeviceEntry>(StringComparer.OrdinalIgnoreCase);
+            bool started = false;
+            void Start()
+            {
+                if (!started) HidRequest.NewReading(_settings.ListenOnly, _settings.AskAllowedDevices);
+                started = true;
+            }
+            void Settle(DeviceEntry target, DeviceEntry? entry)
+            {
+                if (entry?.Reading.Status is ReadingStatus.Ok or ReadingStatus.Charging)
+                {
+                    _timedMisses.Remove(target.Key);
+                    replaced[target.Key] = entry!;
+                    if (Describe(entry!.Reading) != Describe(target.Reading)) Log.Write($"Leitura automatica: {entry.DisplayName}: {Describe(entry.Reading)}");
+                    return;
+                }
+                int misses = _timedMisses.TryGetValue(target.Key, out var old) ? old.Misses + 1 : 1;
+                double wait = Math.Min(interval.TotalMinutes * Math.Pow(2, Math.Min(misses, 10)), Math.Max(LongestTimedWait.TotalMinutes, interval.TotalMinutes));
+                // Half an interval early, so timer jitter does not skip one more turn.
+                _timedMisses[target.Key] = (misses, nowUtc + TimeSpan.FromMinutes(wait - interval.TotalMinutes / 2));
+                if (misses == 1) Log.Write($"Leitura automatica: {target.DisplayName} sem resposta; pergunta com menos frequencia.");
+            }
+
+            foreach (var provider in _registry.StandaloneProviders.Where(s => s is not Providers.BluetoothPnpProvider))
+            {
+                var targets = due.Where(d => d.ProviderName == provider.Name).ToList();
+                if (targets.Count == 0) continue;
+                Start();
+                var ids = targets.SelectMany(d => d.HardwareId.Split(", ", StringSplitOptions.RemoveEmptyEntries)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var collections = provider is Providers.XInputProvider ? _lastCollections : _lastCollections.Where(c => ids.Contains(c.HardwareId)).ToList();
+                var found = new List<DeviceEntry>();
+                try { found = provider.Discover(collections).ToList(); }
+                catch (Exception ex) { Log.Error($"{provider.Name}.Discover (timed)", ex); }
+                foreach (var target in targets)
+                {
+                    var entry = found.FirstOrDefault(e => string.Equals(e.Key, target.Key, StringComparison.OrdinalIgnoreCase));
+                    if (entry?.Reading.Status is ReadingStatus.Ok or ReadingStatus.Charging)
+                    {
+                        _cache.Update(entry!.Key, entry.DisplayName, entry.HardwareId, entry.Reading);
+                        entry.Cache = _cache.Get(entry.Key);
+                    }
+                    Settle(target, entry);
+                }
+            }
+            // The other HID providers have a permanent listener; only these wait for a reading.
+            foreach (var (provider, claimed) in _lastClaims)
+            {
+                if (provider is IPassiveListenerProvider and not Providers.BlackSharkProvider) continue;
+                foreach (var (group, container) in ReadGroups(provider, claimed))
+                {
+                    string key = DeviceKey(provider, group[0], container);
+                    if (due.FirstOrDefault(d => string.Equals(d.Key, key, StringComparison.OrdinalIgnoreCase)) is not { } target) continue;
+                    Start();
+                    Settle(target, ReadHid(provider, group, _lastCollections, container));
+                }
+            }
+            if (replaced.Count == 0) return null;
+            _cache.SaveIfChanged();
+            var devices = previous.Devices.Select(d => replaced.TryGetValue(d.Key, out var fresh) ? fresh : d).ToList();
+            devices.Sort(CompareForDisplay);
+            // "Updated now" only when every device answered.
+            return new RefreshResult { Devices = devices, WhenUtc = _timedMisses.Count == 0 ? nowUtc : previous.WhenUtc, FatalError = previous.FatalError };
+        }
+        catch (Exception ex)
+        {
+            Log.Error("ReadKnown", ex);
+            return null;
+        }
+        finally
+        {
+            _silent = _timedMisses.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            FinishReading();
+        }
+    }
+
+    /// <summary>Copy of the keys in <see cref="_timedMisses"/>, for the UI thread.</summary>
+    private volatile HashSet<string> _silent = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>True while a mouse on the list did not answer its last question, so a movement of the pointer is worth waiting for.</summary>
+    public bool HasSilentMouse(RefreshResult result) => !_settings.ListenOnly && result.Devices.Any(IsSilentMouse);
+
+    private bool IsSilentMouse(DeviceEntry d) => d.Kind == DeviceKind.Mouse && d.ShowsBattery &&
+        (_silent.Contains(d.Key) || d.Reading.Status == ReadingStatus.NoData && PendingHidConsent(d) is null);
+
     /// <summary>So o --selftest: faz de conta que a ultima varredura viu estas colecoes, sem varrer.</summary>
     internal void RememberForTest(IEnumerable<HidCollection> collections) => _lastCollections = collections.ToList();
 
@@ -340,6 +452,8 @@ public sealed class ReadingService : IDisposable
     private RefreshResult RefreshCore()
     {
         HidRequest.NewReading(_settings.ListenOnly, _settings.AskAllowedDevices);
+        _timedMisses.Clear(); // a person asked: the timed reading starts over too
+        _silent = new(StringComparer.OrdinalIgnoreCase);
         List<HidCollection> collections = HidInventory.Scan();
         EnsurePassiveListeners(collections);
         Log.Write($"Refresh: {collections.Count} colecoes HID presentes.");
@@ -469,7 +583,8 @@ public sealed class ReadingService : IDisposable
                       ?? Pick(group.Select(c => c.Product))
                       ?? Pick(group.Select(c => c.Manufacturer))
                       ?? L.T("Dispositivo HID", "HID device");
-        string? reason = Known.DeadEndReason(first.Vid, first.Pid);
+        string? noBattery = Known.NoBatteryReason(first.Vid, first.Pid, name);
+        string? reason = noBattery ?? Known.DeadEndReason(first.Vid, first.Pid);
         return new DeviceEntry
         {
             Key = $"hid:{id}",
@@ -479,7 +594,7 @@ public sealed class ReadingService : IDisposable
             ProviderName = "",
             Reading = reason is null
                 ? BatteryReading.Unsupported
-                : new BatteryReading { Status = ReadingStatus.Unsupported, Detail = reason },
+                : new BatteryReading { Status = ReadingStatus.Unsupported, Detail = reason, NoBattery = noBattery is not null },
             IsConnected = true,
             Kind = Known.Kind(first.Vid, first.Pid) is var k and not DeviceKind.Generic
                 ? k
@@ -665,32 +780,36 @@ public sealed class ReadingService : IDisposable
         catch (Exception ex) { Log.Error("EnsurePassiveListeners", ex); }
     }
 
-    /// <summary>
-    /// Between full reads, applies the charging state a device announced on its own (cable plugged/unplugged) to its
-    /// fresh reading. A new entry is built, so the change detection that compares old and new still sees the change.
-    /// </summary>
     /// <summary>True when these hardware ids belong to the vendor of a device that announced a cable event a moment ago: the HID change is the cable, not a connection.</summary>
     public bool IsCableSideEffect(string? hardwareIds) =>
         CableWindow.IsSideEffect(_registry.StandaloneProviders.OfType<IChargeEventSource>().Select(s => (s.VendorId, s.LastAnnouncementUtc)), hardwareIds, DateTime.UtcNow);
 
-    private void ApplyChargeEvents(List<DeviceEntry> devices)
+    /// <summary>
+    /// Between full reads, applies what a device announced on its own (cable, percentage, on/off) to its row. A new
+    /// entry is built, so the change detection that compares old and new still sees the change. Returns the rows
+    /// switched on or off.
+    /// </summary>
+    private List<string> ApplyAnnouncements(List<DeviceEntry> devices)
     {
+        var powerChanged = new List<string>();
         var sources = _registry.StandaloneProviders.OfType<IChargeEventSource>().Where(s => s.IsListening).ToList();
-        if (sources.Count == 0) return;
+        if (sources.Count == 0) return powerChanged;
         var now = DateTime.UtcNow;
         for (int i = 0; i < devices.Count; i++)
         {
             foreach (var source in sources)
             {
-                if (ChargeOverlay.Apply(devices[i].Reading, source.Latest(devices[i].Key), now) is not { } updated) continue;
-                var copy = devices[i].WithReading(updated);
+                if (source.Latest(devices[i].Key) is not { } heard ||
+                    AnnouncementOverlay.Apply(devices[i], heard, now, out bool switched) is not { } copy) continue;
                 _cache.Update(copy.Key, copy.DisplayName, copy.HardwareId, copy.Reading);
                 copy.Cache = _cache.Get(copy.Key);
-                Log.Write($"Carga avisada pelo aparelho: {copy.Key} carregando={updated.ConfirmedCharging}.");
+                if (switched) powerChanged.Add(copy.Key);
+                Log.Write($"Avisado pelo aparelho: {copy.Key} ligado={copy.IsConnected}, {Describe(copy.Reading)}, carregando={copy.Reading.ConfirmedCharging}.");
                 devices[i] = copy;
                 break;
             }
         }
+        return powerChanged;
     }
 
     private void EnsureChargeListeners(IReadOnlyList<HidCollection> collections)
@@ -736,6 +855,7 @@ public sealed class ReadingService : IDisposable
         {
             if (_listenersStopped) return;
             _listenersStopped = true;
+            _cache.SaveIfChanged(); // live values only reach the disk here; writing on each one would be needless
             foreach (var source in _registry.StandaloneProviders.OfType<IChargeEventSource>())
             {
                 try { source.StopListening(); } catch (Exception ex) { Log.Error("StopListening(charge)", ex); }

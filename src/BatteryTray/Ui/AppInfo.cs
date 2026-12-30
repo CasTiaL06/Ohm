@@ -83,6 +83,10 @@ public static class AppInfo
     /// <summary>E-mail de contato do projeto, público. Vazio esconde o caminho por e-mail.</summary>
     public const string ContactEmail = "";
 
+    /// <summary>release.yml marks every 0.x version as a pre-release, so a 0.x Ohm has to look at those too. From 1.0 on: stable ones only.</summary>
+    public static bool IsBeta => IsBetaVersion(Version);
+    public static bool IsBetaVersion(string version) => version.StartsWith("0.", StringComparison.Ordinal);
+
     public static string Version { get; } =
         typeof(AppInfo).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "";
 }

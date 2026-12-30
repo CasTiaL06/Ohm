@@ -128,7 +128,7 @@ public sealed class AttackSharkProvider : IBatteryProvider, IPassiveListenerProv
             if (last is null)
                 return BatteryReading.NoData(L.T("mouse parado não transmite; mexa nele e atualize", "an idle mouse doesn’t transmit; move it and refresh"));
 
-            return BatteryReading.Percentage(last.Value.Percent, observedUtc: last.Value.SeenUtc);
+            return BatteryReading.WithPlugState(last.Value.Percent, PlugState.Unplugged, observedUtc: last.Value.SeenUtc); // no cabo o mouse nao transmite
         }
         catch (Exception ex)
         {
@@ -146,7 +146,7 @@ public sealed class AttackSharkProvider : IBatteryProvider, IPassiveListenerProv
             if (report is null)
                 return BatteryReading.NoData(L.T("nenhum relatorio de bateria em 3s (mouse parado?)", "no battery report in 3 s (idle mouse?)"));
 
-            return BatteryReading.Percentage(ParsePercent(report)!.Value);
+            return BatteryReading.WithPlugState(ParsePercent(report)!.Value, PlugState.Unplugged);
         }
         catch (Exception ex)
         {

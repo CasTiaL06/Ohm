@@ -1,4 +1,4 @@
-﻿using BatteryTray.Core;
+using BatteryTray.Core;
 using BatteryTray.Ui;
 
 namespace BatteryTray;
@@ -71,6 +71,11 @@ internal static class Program
         }
 
         var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+        // Draw without the graphics card. Every time the displays change, WPF connects to the card again, and the AMD
+        // driver kept about 130 KB of its own settings each time (measured 2026-12-26 in a program without Ohm): 100 MB in
+        // a night with a flickering monitor. For windows this small it also saves about 80 MB from the start.
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+
         app.DispatcherUnhandledException += (_, e) =>
         {
             Log.Error("DispatcherUnhandledException", e.Exception);
@@ -104,6 +109,12 @@ internal static class Program
                 File.WriteAllText(runMarker, Environment.ProcessId.ToString());
             }
             catch (Exception ex) { Log.Error("RunMarker.Start", ex); }
+
+            // Ends that skip the code after app.Run() are still clean ends: an update restarts through
+            // Environment.Exit, and Windows may stop the process right after the session-end message.
+            // A crash or a kill reaches neither, so the next start still opens in recovery mode.
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => { ClearRunMarker(runMarker); cache.SaveIfChanged(); };
+            app.SessionEnding += (_, _) => { ClearRunMarker(runMarker); cache.SaveIfChanged(); };
         }
 
         using var controller = new TrayController(settings, service, startedByWindows, demo, safeStartup);
@@ -112,13 +123,16 @@ internal static class Program
         using var registration = new WaitHandleRegistration(showEvent, controller);
 
         app.Run();
-        if (runMarker is not null)
-        {
-            try { File.Delete(runMarker); }
-            catch (Exception ex) { Log.Error("RunMarker.Stop", ex); }
-        }
+        if (runMarker is not null) ClearRunMarker(runMarker);
 
         GC.KeepAlive(mutex);
+    }
+
+    private static void ClearRunMarker(string path)
+    {
+        // Only our own: after "reopen now" the next instance may already have written its marker.
+        try { if (File.Exists(path) && File.ReadAllText(path) == Environment.ProcessId.ToString()) File.Delete(path); }
+        catch (Exception ex) { Log.Error("RunMarker.Stop", ex); }
     }
 
     private static void CloseOtherInstances()

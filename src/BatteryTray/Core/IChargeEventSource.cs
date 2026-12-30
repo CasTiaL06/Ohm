@@ -5,11 +5,22 @@ namespace BatteryTray.Core;
 /// <summary>The charging state a device announced by itself (a report it sent on its own), and when it was heard.</summary>
 public readonly record struct ChargeEvent(bool Charging, DateTime SinceUtc);
 
+/// <summary>A battery percentage the device sent by itself, and when it was heard.</summary>
+public readonly record struct LevelEvent(int Percent, DateTime SinceUtc);
+
+/// <summary>The device said it was switched on or off (its USB receiver stays plugged in, so Windows reports nothing).</summary>
+public readonly record struct PowerEvent(bool On, DateTime SinceUtc);
+
+/// <summary>One understood report: only the part it talks about is set.</summary>
+internal readonly record struct Announcement(bool? Charging = null, int? Percent = null, bool? On = null);
+
+/// <summary>The newest announcement of each kind, taken together.</summary>
+public readonly record struct DeviceAnnouncements(ChargeEvent? Charge, LevelEvent? Level, PowerEvent? Power);
+
 /// <summary>
-/// A provider whose device announces cable plug/unplug on its own, even though its battery percentage can only be
-/// asked for. Passive like <see cref="IPassiveListenerProvider"/>: one open handle, nothing is ever sent to the device,
-/// no loop, no timer. The percentage still comes from the normal read; this only corrects the charging state of a
-/// fresh reading between reads.
+/// A provider whose device announces cable plug/unplug, percentage changes and power on/off on its own. Passive like
+/// <see cref="IPassiveListenerProvider"/>: one open handle, nothing is ever sent to the device, no loop, no polling.
+/// Between normal reads the announcements keep the row right; a newer real read always wins.
 /// </summary>
 public interface IChargeEventSource
 {
@@ -26,10 +37,10 @@ public interface IChargeEventSource
     /// <summary>When the device last announced a charging change (kept after the device goes away), or null.</summary>
     DateTime? LastAnnouncementUtc { get; }
 
-    /// <summary>Last announcement for this device row, or null when none was heard (or the device went away).</summary>
-    ChargeEvent? Latest(string deviceKey);
+    /// <summary>Last announcements for this device row, or null when none was heard (or the device went away).</summary>
+    DeviceAnnouncements? Latest(string deviceKey);
 
-    /// <summary>Raised on the reader thread only when the announced state actually changed.</summary>
+    /// <summary>Raised off the UI thread when there is something new to apply.</summary>
     event Action? ChargeChanged;
 }
 
@@ -61,9 +72,75 @@ internal static class ChargeOverlay
         if (reading.Status != ReadingStatus.Ok || reading.Percent is not { } percent || reading.InvalidReportedPercent) return null;
         var known = reading.ChargeAnnouncedUtc is { } at && at > reading.EffectiveObservedUtc ? at : reading.EffectiveObservedUtc;
         if (heard.SinceUtc <= known) return null;
-        if (reading.ChargingStateKnown && reading.ConfirmedCharging == heard.Charging) return null;
+        // "Fully charged" is kept as not charging, so an unplug must still clear its text.
+        if (reading.ChargingStateKnown && reading.ConfirmedCharging == heard.Charging && (heard.Charging || reading.ChargeText is null)) return null;
         return BatteryReading.Percentage(percent, reading.Detail, reading.EffectiveObservedUtc,
-            heard.Charging ? L.T("carregando", "charging") : null, reading.Origin, heard.Charging, chargeAnnouncedUtc: heard.SinceUtc);
+            heard.Charging ? L.T("carregando", "charging") : null, reading.Origin, heard.Charging, chargeAnnouncedUtc: heard.SinceUtc,
+            saysUnplugged: reading.SaysUnplugged);
+    }
+}
+
+/// <summary>Applies everything a device announced (power, percentage, charging) to its row.</summary>
+internal static class AnnouncementOverlay
+{
+    /// <summary>
+    /// A power change counts only once it held this long: a radio dropout or a quick restart must not blink the row or
+    /// send notices, and the percentage follows about 0.2 s after "on" (captured).
+    /// </summary>
+    public static readonly TimeSpan PowerSettle = TimeSpan.FromMilliseconds(1500);
+
+    /// <summary>Below this a device that was full counts as charging again; above it, 100/99/100 does not repeat notices.</summary>
+    private const int StillFull = 95;
+
+    /// <summary>The changed row (a new entry), or null when nothing should change. <paramref name="powerChanged"/>: it was switched on or off.</summary>
+    public static DeviceEntry? Apply(DeviceEntry entry, DeviceAnnouncements heard, DateTime nowUtc, out bool powerChanged)
+    {
+        powerChanged = false;
+        var observed = entry.Reading.EffectiveObservedUtc;
+
+        if (heard.Power is { On: false } off && off.SinceUtc > observed)
+        {
+            if (!entry.IsConnected || nowUtc - off.SinceUtc < PowerSettle) return null;
+            powerChanged = true;
+            return entry.WithReading(new BatteryReading
+            {
+                Status = ReadingStatus.Disconnected, Detail = L.T("desconectou agora", "just disconnected"), ObservedUtc = off.SinceUtc,
+            }, connected: false);
+        }
+
+        if (!entry.IsConnected)
+        {
+            if (heard.Power is not { On: true } on || on.SinceUtc <= observed) return null;
+            bool hasLevel = heard.Level is { } first && first.SinceUtc >= on.SinceUtc;
+            if (!hasLevel && nowUtc - on.SinceUtc < PowerSettle) return null;
+            powerChanged = true;
+            return hasLevel
+                ? entry.WithReading(FromLevel(entry.Reading, heard.Level!.Value, heard.Charge), connected: true, live: true)
+                : entry.WithReading(BatteryReading.NoData(), connected: true);
+        }
+
+        if (heard.Level is { } level && level.SinceUtc > observed)
+            return entry.WithReading(FromLevel(entry.Reading, level, heard.Charge), live: true);
+        return ChargeOverlay.Apply(entry.Reading, heard.Charge, nowUtc) is { } charged ? entry.WithReading(charged) : null;
+    }
+
+    private static BatteryReading FromLevel(BatteryReading old, LevelEvent level, ChargeEvent? charge)
+    {
+        string fullText = L.T("carga completa", "fully charged");
+        bool wasFull = old.ChargeText == fullText;
+        var known = old.ChargeAnnouncedUtc is { } at && at > old.EffectiveObservedUtc ? at : old.EffectiveObservedUtc;
+        bool? plugged = old.ChargingStateKnown ? old.ConfirmedCharging || wasFull : null;
+        var announced = old.ChargeAnnouncedUtc;
+        if (charge is { } heard && heard.SinceUtc > known)
+        {
+            wasFull &= heard.Charging;
+            plugged = heard.Charging;
+            announced = heard.SinceUtc;
+        }
+        bool full = plugged == true && (level.Percent == 100 || wasFull && level.Percent >= StillFull);
+        return BatteryReading.Percentage(level.Percent, observedUtc: level.SinceUtc,
+            chargeText: full ? fullText : plugged == true ? L.T("carregando", "charging") : null, origin: old.Origin,
+            confirmedCharging: full ? false : plugged, chargeAnnouncedUtc: announced, saysUnplugged: old.SaysUnplugged);
     }
 }
 

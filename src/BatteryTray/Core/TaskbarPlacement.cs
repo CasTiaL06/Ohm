@@ -4,8 +4,8 @@ using System.Text.Json;
 namespace BatteryTray.Core;
 
 /// <summary>
-/// The strip lives only inside the taskbar: left of the tray anchor, or beside
-/// the weather widget. There is no third place (it used to be "above the bar",
+/// The strip lives only inside the taskbar: left of the tray anchor, or directly
+/// left of the Start button on a centered taskbar. There is no third place (it used to be "above the bar",
 /// which put it over the clock).
 /// </summary>
 internal enum TaskbarSide { Right, Left }
@@ -56,12 +56,12 @@ internal static class TaskbarPlacement
         Rectangle? right = null, left = null;
         if (free.Count > 0 && free[^1].To == limit && free[^1].To - free[^1].From >= width)
             right = new Rectangle(limit - width, y, width, height);
-        foreach (var span in free)
-        {
-            if (span.To - span.From < width) continue;
-            left = new Rectangle(span.From, y, width, height);
-            break;
-        }
+        // Left: against the buttons that follow the free space, so on a centered taskbar right beside Start and not at
+        // the far end (user decision, 2026-12-26). A taskbar aligned to the left has no such space.
+        var beforeButtons = free.Where(span => span.To < limit && span.To - span.From >= width)
+            .OrderByDescending(span => span.To - span.From).Take(1).ToArray();
+        if (beforeButtons.Length > 0) left = new Rectangle(beforeButtons[0].To - width, y, width, height);
+        else if (right is not null) left = new Rectangle(free[^1].From, y, width, height);
         return new TaskbarRoom(right, left, free);
     }
 
@@ -71,6 +71,10 @@ internal static class TaskbarPlacement
         : room.Right is not null ? TaskbarSide.Right
         : room.Left is not null ? TaskbarSide.Left
         : null;
+
+    /// <summary>The widest free space in the bar, on either side: what the strip can use without getting narrower.</summary>
+    public static int WidestFree(Rectangle bar, int anchor, IEnumerable<Rectangle> occupied, int height, int gap) =>
+        Measure(bar, anchor, occupied, 1, height, gap).Free.Select(span => span.To - span.From).DefaultIfEmpty(0).Max();
 }
 
 /// <summary>

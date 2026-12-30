@@ -232,10 +232,7 @@ public sealed class RazerProvider : IStandaloneProvider
             }
             else
             {
-                string? charge = null;
-                if (model.Charging && Ask(target, model.Tid, 0x84, wait) is { } c && c[0] == StatusOk)
-                    charge = c[9] != 0 ? L.T("carregando", "charging") : null;
-                reading = BatteryReading.Percentage(percent, chargeText: charge);
+                reading = ToReading(model.Pid, percent, model.Charging ? Ask(target, model.Tid, 0x84, wait) : null);
             }
 
             return MakeEntry(model, reading);
@@ -243,6 +240,18 @@ public sealed class RazerProvider : IStandaloneProvider
         Log.Write($"Razer: {model.Name} nao atendeu em nenhuma colecao.");
         return null;
     }
+
+    /// <param name="charge">The reply to the charging question; null when it was not asked or not answered.</param>
+    internal static BatteryReading ToReading(ushort pid, int percent, byte[]? charge)
+    {
+        var model = ByPid[pid];
+        // Neither a charging question nor a cable: these mice run on AA/AAA batteries.
+        if (!model.Charging && !HasOtherLink(model)) return BatteryReading.WithPlugState(percent, PlugState.Unplugged);
+        return BatteryReading.WithCharging(percent, charge is not null && charge[0] == StatusOk ? charge[9] != 0 : null);
+    }
+
+    /// <summary>The cable and the receiver have a USB ID each. Naga Epic and Ouroboros use one for both, so theirs does not tell which.</summary>
+    private static bool HasOtherLink(Model model) => Models.Any(m => m.Wired != model.Wired && m.BaseName == model.BaseName);
 
     private DeviceEntry MakeEntry(Model model, BatteryReading reading) => new()
     {
@@ -253,7 +262,7 @@ public sealed class RazerProvider : IStandaloneProvider
         Reading = reading,
         IsConnected = true,
         Kind = model.Kind,
-        Origin = model.Wired ? "Cabo" : "Dongle",
+        Origin = model.Wired && HasOtherLink(model) ? "Cabo" : "Dongle",
     };
 
     private static byte[]? Ask(HidCollection target, byte tid, byte command, TimeSpan wait)

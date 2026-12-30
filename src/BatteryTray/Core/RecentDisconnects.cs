@@ -40,7 +40,7 @@ internal sealed class RecentDisconnects
             yield return row with
             {
                 Name = preference?.Name ?? row.Name, Kind = preference?.Category ?? row.Kind, CustomIcon = preference?.Icon,
-                IsLive = false, IsStale = true, IsLow = false, IsBelowThreshold = false, IsCharging = false, ChargeText = null,
+                IsGone = true, IsLive = false, IsStale = true, IsLow = false, IsBelowThreshold = false, IsCharging = false, ChargeText = null,
                 Age = PanelView.Age(now - (device.Reading.Status == ReadingStatus.Ok
                     ? device.Reading.EffectiveObservedUtc : device.Cache?.TimestampUtc ?? device.Reading.EffectiveObservedUtc)),
                 Note = L.T("The device is disconnected.", "The device is disconnected."),

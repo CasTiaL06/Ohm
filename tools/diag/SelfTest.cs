@@ -349,6 +349,145 @@ internal static partial class SelfTest
             BatteryHistory.Rate(usageSamples.Take(2).ToArray(), false) is null &&
             BatteryHistory.Rate(usageSamples.Select(sample => sample with { Charging = null }).ToArray(), false) is null &&
             BatteryHistory.Rate([usageSamples[0], usageSamples[1] with { StartsSession = true }, usageSamples[2]], false) is null);
+        var unplug = new ChargeReminder();
+        bool unplugOnce = !unplug.Due("a", 70, false, 80, true) && !unplug.Due("a", 79, true, 80, true) && unplug.Due("a", 80, true, 80, true)
+            && !unplug.Due("a", 79, true, 80, true) && !unplug.Due("a", 80, true, 80, true) && !unplug.Due("a", 95, true, 80, true);
+        bool unplugAgain = !unplug.Due("a", 60, false, 80, true) && unplug.Due("a", 82, true, 80, true);
+        Check("unplug reminder: once when the level is reached, not again while it wavers or keeps charging, again on the next charge", unplugOnce && unplugAgain);
+        bool unplugHigh = !unplug.Due("b", 85, false, 80, true) && !unplug.Due("b", 86, true, 80, true) && !unplug.Due("c", 90, true, 80, true);
+        bool unplugWaits = !unplug.Due("d", 78, true, 80, true) && !unplug.Due("d", 81, true, 80, false) && unplug.Due("d", 84, true, 80, true);
+        bool unplugRaised = !unplug.Due("d", 85, true, 90, true) && unplug.Due("d", 90, true, 90, true);
+        unplug.Due("e", 70, true, 80, true); unplug.KeepOnly(["a"]);
+        Check("unplug reminder: silent when plugged in above the level or after a disconnect, waits for the end of a game, follows a raised level",
+            unplugHigh && unplugWaits && unplugRaised && !unplug.Due("e", 85, true, 80, true));
+        Check("unplug reminder is off by default, at 80 %", new Settings() is { ChargeReminderEnabled: false, ChargeReminderLevel: 80 });
+        BatterySample Wave(int minutes, int percent) => new(readAt.AddMinutes(minutes), percent, false);
+        Check("a wavering reading is not counted as consumption, and an unseen charge does not hide it",
+            BatteryHistory.Rate([Wave(0, 60), Wave(30, 59), Wave(60, 60), Wave(90, 59), Wave(120, 60), Wave(150, 59)], false) is null
+            && BatteryHistory.Rate([Wave(0, 60), Wave(30, 58), Wave(60, 59), Wave(90, 57), Wave(120, 56)], false) == 2
+            && BatteryHistory.Rate([Wave(0, 60), Wave(30, 58), Wave(60, 56), Wave(90, 100), Wave(120, 98)], false) == 4);
+        BatteryReading Nova5Read(byte percent, byte cable) => SteelSeriesProvider.Nova5(B(0xB0, 0x03, 0x03, percent, cable), 0x2232)!;
+        DeviceEntry Now(BatteryReading reading, string origin = "Dongle", string key = "x") =>
+            new() { Key = key, DisplayName = "x", IsConnected = true, Origin = origin, Reading = reading };
+        bool? State(BatteryReading reading, string origin = "Dongle") => BatteryHistory.StateOf(Now(reading, origin));
+        BatterySample FullNight(int minutes) => new(readAt.AddMinutes(minutes), 100, State(Nova5Read(100, 0x01)));
+        Check("a night full on the cable is not recorded as use, so it does not stretch the time left",
+            BatteryHistory.Rate([Wave(0, 60), Wave(60, 55), Wave(120, 50), FullNight(180), FullNight(240), FullNight(300), FullNight(360)], false) == 5
+            && State(Nova5Read(90, 0x01)) == true && State(Nova5Read(100, 0x03)) == false && State(BatteryReading.Percentage(60)) is null);
+        Check("a device that only says \"not charging\" may be full on the cable: at 100 %, or read through its own cable, that is not use",
+            State(BatteryReading.WithCharging(100, false)) is null && State(BatteryReading.WithCharging(99, false)) == false
+            && State(BatteryReading.WithCharging(80, false), "Cabo") is null && State(BatteryReading.WithCharging(80, true), "Cabo") == true
+            && State(BatteryReading.WithCharging(80, null)) is null);
+        BatterySample Plugged(int minutes, int percent) => new(readAt.AddMinutes(minutes), percent, true);
+        Check("a device that keeps saying \"charging\" at 100 % does not make the next charge look slow",
+            BatteryHistory.Rate([Plugged(0, 90), Plugged(15, 95), Plugged(30, 100), Plugged(90, 100), Plugged(150, 100)], true) == 20);
+        var unplugLater = new ChargeReminder();
+        Check("unplug reminder: a headset that became full during a game is announced after it, and an unplugged one is not",
+            !unplugLater.Due("h", 79, Nova5Read(79, 0x01).OnCable, 80, false) && !unplugLater.Due("h", 100, Nova5Read(100, 0x01).OnCable, 80, false)
+            && unplugLater.Due("h", 100, Nova5Read(100, 0x01).OnCable, 80, true)
+            && !unplugLater.Due("i", 79, Nova5Read(79, 0x01).OnCable, 80, false) && !unplugLater.Due("i", 100, Nova5Read(100, 0x03).OnCable, 80, true));
+        Check("unplug reminder: not next to a \"fully charged\" notice of the same reading, and not after it either; the next charge is reminded again",
+            !unplugLater.Due("j", 60, true, 80, true) && !unplugLater.Due("j", 100, true, 80, true, saidFull: true) && !unplugLater.Due("j", 100, true, 80, true)
+            && !unplugLater.Due("j", 70, false, 80, true) && unplugLater.Due("j", 81, true, 80, true));
+
+        // Devices that never say whether they are charging (most Bluetooth ones): only the percentage tells.
+        // One sample per quarter of an hour; the real level goes in a straight line, the device reports it in steps.
+        List<BatterySample> Unsaid(int step, params (double Hours, int From, int To)[] legs)
+        {
+            var samples = new List<BatterySample>();
+            foreach (var (hours, from, to) in legs)
+                for (double h = 0; h < hours; h += 0.25)
+                    samples.Add(new(readAt.AddHours(samples.Count * 0.25), (int)Math.Ceiling((from + (to - from) * h / hours) / step) * step, null));
+            return samples;
+        }
+        var unsaidUse = Unsaid(10, (8, 100, 100), (10, 100, 60), (1.5, 60, 100), (10, 100, 60));
+        Check("no charging state: use and charging are measured from the percentage, and a night at 100 % is not use",
+            BatteryHistory.Rate(Unsaid(10, (10, 80, 40)), false, 10) == 4 && BatteryHistory.Rate(unsaidUse, false, 10) == 4
+            && BatteryHistory.Rate(Unsaid(1, (5, 60, 45)), false, 10) is > 2.8 and < 3.3
+            && BatteryHistory.Rate(Unsaid(10, (1.5, 40, 100), (5, 100, 100)), true) == 40);
+        BatterySample[] Quarters(params int[] percents) => percents.Select((percent, i) => new BatterySample(readAt.AddMinutes(15 * i), percent, null)).ToArray();
+        Check("no charging state: a wavering level, a battery that stays full and a single step measure nothing",
+            BatteryHistory.Rate(Quarters(60, 59, 60, 59, 60, 59, 61, 59), false) is null
+            && BatteryHistory.Rate(Quarters(100, 99, 98, 97, 100, 99, 97, 96, 100, 98, 97, 96), false) is null
+            && BatteryHistory.Rate(Quarters(80, 80, 80, 80, 70, 70, 70, 70), false) is null
+            && BatteryHistory.Rate(Quarters(40, 90, 91, 90, 91, 92, 91, 92), true) is null);
+        var elsewhere = Unsaid(10, (5, 80, 60));
+        elsewhere.Add(new(elsewhere[^1].At.AddHours(9), 70, null, StartsSession: true)); // the level Windows still had
+        elsewhere.Add(new(elsewhere[^1].At.AddMinutes(1), 50, null)); // used with a phone meanwhile
+        elsewhere.AddRange(Unsaid(10, (10, 50, 10)).Skip(1).Select(sample => sample with { At = sample.At.AddHours(13.75) }));
+        Check("no charging state: use that happened with another device is not counted", BatteryHistory.Rate(elsewhere, false) == 4);
+        Check("no charging state: hours without a drop count as slow use, so a quick drop before them does not make the battery look empty soon",
+            BatteryHistory.Rate(Unsaid(1, (1, 90, 78), (10, 78, 77)), false) is > 0.7 and < 1.2);
+        var climbing = Unsaid(10, (0.75, 40, 70));
+        Check("no charging state: a clear climb counts as charging for half an hour; a jump that then wavers does not",
+            BatteryHistory.IsClimbing(climbing, climbing[^1].At.AddMinutes(20)) && !BatteryHistory.IsClimbing(climbing, climbing[^1].At.AddMinutes(40))
+            && !BatteryHistory.IsClimbing(Quarters(40, 90, 91, 90, 91), readAt.AddHours(1)) && !BatteryHistory.IsClimbing(Quarters(40, 50), readAt.AddMinutes(15))
+            && !BatteryHistory.IsClimbing(climbing.Select(sample => sample with { Charging = false }).ToArray(), climbing[^1].At)
+            && !BatteryHistory.IsClimbing(Quarters(40, 50, 60, 70, 65), readAt.AddHours(1)));
+
+        var unsaid = new ChargeReminder();
+        bool Unplug(string key, params int[] percents) => percents.Select(percent => unsaid.Due(key, percent, null, 80, true)).ToArray()[^1];
+        Check("unplug reminder without a charging state: once when a clear climb reaches the level, again after the next charge",
+            !Unplug("a", 60, 70) && Unplug("a", 80) && !Unplug("a", 90) && !Unplug("a", 80, 70, 80) && Unplug("a", 90)
+            && !Unplug("b", 78, 79, 80, 81, 82, 83) && Unplug("b", 84) && !Unplug("b", 85));
+        Check("unplug reminder without a charging state: silent for a battery charged elsewhere, a wavering level and a device connected above the level",
+            !Unplug("c", 60, 95) && !Unplug("c", 96) && !Unplug("c", 95, 96) && !Unplug("c", 97)
+            && !Unplug("d", 82, 81, 80, 79, 80) && !Unplug("d", 79, 80, 81) && !Unplug("e", 82, 87, 92) && !Unplug("e", 97));
+        var byDevice = new ChargeReminder();
+        bool Remind(BatteryReading reading, string origin, string key, double minutes, bool canShow = true) =>
+            byDevice.Due(Now(reading, origin, key), readAt.AddMinutes(minutes), 80, canShow, saidFull: false);
+        BatteryReading At(double minutes, int percent) => BatteryReading.Percentage(percent, observedUtc: readAt.AddMinutes(minutes));
+        bool Hold(string key, params (double Minutes, double SeenAt, int Percent)[] readings) =>
+            readings.Select(r => Remind(At(r.SeenAt, r.Percent), key.StartsWith("bt:") ? "Bluetooth" : "Dongle", key, r.Minutes)).ToArray()[^1];
+        bool heldGame = !Remind(At(1, 60), "Bluetooth", "bt:1", 1) && !Remind(At(20, 70), "Bluetooth", "bt:1", 20) && !Remind(At(40, 80), "Bluetooth", "bt:1", 40, canShow: false);
+        Check("unplug reminder: a Bluetooth level that Windows still holds counts, after a game and from before the connection; charged elsewhere meanwhile, it says nothing",
+            heldGame && Remind(At(40, 80), "Bluetooth", "bt:1", 70)
+            && !Hold("bt:2", (0, -600, 70), (10, 10, 80)) && Hold("bt:2", (25, 25, 90))
+            && !Hold("bt:3", (0, -600, 60), (1, 1, 100)) && !Hold("bt:3", (30, 1, 100)) && !Hold("bt:3", (60, 60, 99)) && !Hold("bt:3", (62, 62, 100))
+            && !Hold("usb", (0, -60, 70), (0, 0, 85), (5, 5, 92)));
+        Check("unplug reminder: a device read through its own cable is plugged in, also when it says it is not charging",
+            !Remind(BatteryReading.WithCharging(70, true), "Cabo", "wired", 0) && Remind(BatteryReading.WithCharging(85, false), "Cabo", "wired", 0)
+            && !Remind(BatteryReading.WithCharging(70, true), "Dongle", "radio", 0) && !Remind(BatteryReading.WithCharging(85, false), "Dongle", "radio", 0));
+
+        var windowsHolds = Now(At(-180, 60), "Bluetooth", "bt:1");
+        Check("history: a Bluetooth level Windows holds is recorded as still there, but not right after connecting, and never as a new reading",
+            BatteryHistory.Observe(windowsHolds, justConnected: true, readAt) is { Sample: null, ReadAt: null, ConnectedAt: not null }
+            && BatteryHistory.Observe(windowsHolds, justConnected: false, readAt) is { ReadAt: null, ConnectedAt: null, Sample: { Percent: 60, Charging: null } } held && held.Sample.At == readAt
+            && BatteryHistory.Observe(Now(At(-180, 60)), justConnected: false, readAt) is null
+            && BatteryHistory.Observe(Now(At(-5, 60)), justConnected: false, readAt) is { Sample: not null, ReadAt: not null });
+        DeviceRowView LeftRow(int percent, bool? charging, DateTime at) => PanelView.Row(new DeviceEntry { Key = "left", DisplayName = "x", IsConnected = true,
+            Reading = BatteryReading.Percentage(percent, observedUtc: at, chargeText: charging == true ? "charging" : null, confirmedCharging: charging) }, 20, readAt);
+        var leftRates = new BatteryRates(2, 30);
+        string leftLanguage = L.Code;
+        L.Set("tr");
+        Check("time left: hours, days and minutes, time to full while charging; nothing for an old value, without a rate or beyond two months",
+            PanelView.Remaining(LeftRow(60, false, readAt), leftRates) == "yaklaşık 30 sa kaldı"
+            && PanelView.Remaining(LeftRow(60, false, readAt), new(1, null)) == "yaklaşık 2 gün kaldı"
+            && PanelView.Remaining(LeftRow(2, false, readAt), leftRates) == "yaklaşık 60 dk kaldı"
+            && PanelView.Remaining(LeftRow(80, true, readAt), leftRates) == "yaklaşık 40 dk sonra dolar"
+            && PanelView.Remaining(LeftRow(100, true, readAt), leftRates) is null
+            && PanelView.Remaining(LeftRow(60, false, readAt.AddHours(-1)), leftRates) is null
+            && PanelView.Remaining(LeftRow(60, false, readAt), default) is null
+            && PanelView.Remaining(LeftRow(60, false, readAt), new(0.01, null)) is null);
+        Check("time left: steps of 5 hours from 10 hours on, single hours below, days from two days on",
+            PanelView.Remaining(LeftRow(80, false, readAt), new(80 / 43.3, null)) == "yaklaşık 45 sa kaldı"
+            && PanelView.Remaining(LeftRow(79, false, readAt), new(79 / 38.8, null)) == "yaklaşık 40 sa kaldı"
+            && PanelView.Remaining(LeftRow(18, false, readAt), leftRates) == "yaklaşık 9 sa kaldı"
+            && PanelView.Remaining(LeftRow(95, false, readAt), leftRates) == "yaklaşık 2 gün kaldı");
+        string? HeldRow(double hours, int percent, BatteryRates rates, string origin = "Bluetooth", string key = "bt:1") =>
+            PanelView.Remaining(PanelView.Row(Now(At(-60 * hours, percent), origin, key), 20, readAt), rates);
+        BatteryRates Silent(double hours) => new(5, null, AtLevel: hours);
+        Check("time left without a charging state: for a Bluetooth level Windows holds, the hours connected since then are taken off; after too long a silence nothing is said",
+            HeldRow(0, 50, Silent(0.2)) == "yaklaşık 10 sa kaldı" && HeldRow(2, 50, Silent(2)) == "yaklaşık 8 sa kaldı" && HeldRow(5, 50, Silent(5)) is null
+            && HeldRow(3, 10, Silent(3)) is null && HeldRow(2, 50, Silent(2), "Dongle", "x") is null);
+        BatterySample[] nightOff = [new(readAt.AddHours(-12), 60, null), new(readAt.AddHours(-11.5), 50, null), new(readAt.AddHours(-11), 50, null),
+            new(readAt.AddMinutes(-30), 50, null, StartsSession: true), new(readAt, 50, null)];
+        Check("time left without a charging state: a night switched off is not taken off, only the hours connected at that level are",
+            BatteryHistory.Rates(nightOff, readAt).AtLevel == 1 && HeldRow(11.5, 50, Silent(1)) == "yaklaşık 9 sa kaldı");
+        Check("time left without a charging state: time to full while the level climbs, nothing for a device on its own cable that does not say",
+            HeldRow(0, 80, new(2, 30, Climbing: true)) == "yaklaşık 40 dk sonra dolar" && HeldRow(0, 100, new(2, 30, Climbing: true)) is null
+            && HeldRow(0, 80, new(2, 30), "Cabo", "x") is null && HeldRow(0, 80, new(2, 30, Climbing: true), "Cabo", "x") == "yaklaşık 40 dk sonra dolar");
+        L.Set(leftLanguage);
         var historyDir = Path.Combine(Path.GetTempPath(), "ohm-history-test-" + Guid.NewGuid().ToString("N"));
         var historyFile = Path.Combine(historyDir, "history.json");
         try
@@ -365,6 +504,25 @@ internal static partial class SelfTest
             Check("battery history prunes records before retention cutoff",
                 reopened.Read("pad", readAt.AddMinutes(-40)).Samples.Count == 2 &&
                 new BatteryHistory(historyFile).Read("pad", readAt.AddDays(-30)).Samples.Count == 2);
+            reopened.Record([new("late", null, readAt, new(readAt, 60, false))], readAt.AddDays(-30));
+            reopened.Record([new("late", readAt.AddMinutes(60), null, null)], readAt.AddDays(-30)); // connected again, no value yet
+            reopened.Record([new("late", null, readAt.AddMinutes(61), new(readAt.AddMinutes(61), 60, false))], readAt.AddDays(-30));
+            reopened.Record([new("late", null, readAt.AddMinutes(80), new(readAt.AddMinutes(80), 59, false))], readAt.AddDays(-30));
+            Check("the first value after a connection starts a session, also when it comes later than the connection",
+                reopened.Read("late", readAt.AddDays(-30)).Samples.Select(sample => sample.StartsSession).SequenceEqual([false, true, false]));
+            var savedRates = new BatteryHistory(historyFile).Rates(["pad", "unknown"], readAt);
+            Check("rates are read back from the saved history, only for devices that have one", savedRates.Count == 1 && savedRates.ContainsKey("pad"));
+            Check("time left waits for 10 % of measured use; the average consumption does not",
+                BatteryHistory.Rate([Wave(0, 60), Wave(60, 55), Wave(120, 51)], false) == 4.5 && UseRate(51) is null && UseRate(50) == 5);
+            double? UseRate(int lastPercent)
+            {
+                var use = new BatteryHistory(Path.Combine(historyDir, $"use-{lastPercent}.json"));
+                foreach (var sample in new[] { Wave(0, 60), Wave(60, 55), Wave(120, lastPercent) })
+                    use.Record([new("pad", null, sample.At, sample)], readAt.AddDays(-30));
+                double? rate = use.Rates(["pad"], readAt)["pad"].Usage;
+                use.Clear();
+                return rate;
+            }
             reopened.Clear();
             Check("battery history clear removes the persisted file", !File.Exists(historyFile) && reopened.Read("pad", readAt.AddDays(-30)).Samples.Count == 0);
             for (int minute = 0; minute < 15; minute++)
@@ -434,14 +592,14 @@ internal static partial class SelfTest
         var tbRoomy = TaskbarPlacement.Measure(taskbar, 1700, [weather], 160 + 8, 18, 4);
         Check("taskbar free room: right slot beside the anchor, left slot beside the weather widget",
             tbFree.Right is { Right: 1696, Width: 160 } && tbFree.Left is { Left: 152, Width: 160 } &&
-            TaskbarPlacement.Prefer(tbFree, "auto") == TaskbarSide.Right &&
+            TaskbarPlacement.Prefer(tbFree, "right") == TaskbarSide.Right &&
             TaskbarPlacement.Prefer(tbFree, "left") == TaskbarSide.Left);
         Check("taskbar crowded right side leaves only the left slot and keeps the strip size",
-            tbCrowded.Right is null && tbCrowded.Left is { Left: 152, Width: 160, Height: 18 } &&
-            TaskbarPlacement.Prefer(tbCrowded, "auto") == TaskbarSide.Left);
+            tbCrowded.Right is null && tbCrowded.Left is { Right: 1576, Width: 160, Height: 18 } &&
+            TaskbarPlacement.Prefer(tbCrowded, "right") == TaskbarSide.Left);
         Check("a fully covered or never-scanned taskbar never yields a position (no above-the-clock fallback)",
             tbCovered.Right is null && tbCovered.Left is null &&
-            TaskbarPlacement.Prefer(tbCovered, "auto") is null &&
+            TaskbarPlacement.Prefer(tbCovered, "right") is null &&
             TaskbarPlacement.Measure(taskbar, 1700, [weather], 160, 41, 4).Right is null &&
             TaskbarPlacement.Measure(taskbar, 0, [weather], 160, 18, 4).Left is null &&
             Enum.GetNames<TaskbarSide>().SequenceEqual(["Right", "Left"]));
@@ -458,41 +616,41 @@ internal static partial class SelfTest
         long tbTick = 0;
         var tbState = new TaskbarPlacementState();
         Check("the first valid layout places immediately on the right, with no debounce",
-            tbState.Observe(tbFree, tbRoomy, "auto", tbTick) is { Side: TaskbarSide.Right, Changed: true } && tbState.Placed);
+            tbState.Observe(tbFree, tbRoomy, "right", tbTick) is { Side: TaskbarSide.Right, Changed: true } && tbState.Placed);
         Check("with no room anywhere the first placement stays unplaced and the strip is not shown",
-            new TaskbarPlacementState().Observe(tbCovered, tbCovered, "auto", 0) is { Side: null, Changed: false });
+            new TaskbarPlacementState().Observe(tbCovered, tbCovered, "right", 0) is { Side: null, Changed: false });
         Check("one verified obstruction cannot move the strip; two consecutive ones do",
-            tbState.Observe(tbCrowded, tbCrowded, "auto", tbTick += 2000) is { Side: TaskbarSide.Right, Changed: false } &&
-            tbState.Observe(tbCrowded, tbCrowded, "auto", tbTick += 2000) is { Side: TaskbarSide.Left, Changed: true });
+            tbState.Observe(tbCrowded, tbCrowded, "right", tbTick += 2000) is { Side: TaskbarSide.Right, Changed: false } &&
+            tbState.Observe(tbCrowded, tbCrowded, "right", tbTick += 2000) is { Side: TaskbarSide.Left, Changed: true });
         Check("failed scans are never reported, so they cannot reset a pending move",
-            TbRun(s => { s.Observe(tbFree, tbRoomy, "auto", 0); s.Observe(tbCrowded, tbCrowded, "auto", 1000); },
-                s => s.Observe(tbCrowded, tbCrowded, "auto", 9000).Side == TaskbarSide.Left));
+            TbRun(s => { s.Observe(tbFree, tbRoomy, "right", 0); s.Observe(tbCrowded, tbCrowded, "right", 1000); },
+                s => s.Observe(tbCrowded, tbCrowded, "right", 9000).Side == TaskbarSide.Left));
         Check("a good scan in between cancels a pending move",
-            TbRun(s => { s.Observe(tbFree, tbRoomy, "auto", 0); s.Observe(tbCrowded, tbCrowded, "auto", 1000);
-                         s.Observe(tbFree, tbRoomy, "auto", 3000); },
-                s => s.Observe(tbCrowded, tbCrowded, "auto", 5000).Side == TaskbarSide.Right));
+            TbRun(s => { s.Observe(tbFree, tbRoomy, "right", 0); s.Observe(tbCrowded, tbCrowded, "right", 1000);
+                         s.Observe(tbFree, tbRoomy, "right", 3000); },
+                s => s.Observe(tbCrowded, tbCrowded, "right", 5000).Side == TaskbarSide.Right));
         Check("an unconfirmed move expires after thirty seconds instead of accumulating",
-            TbRun(s => { s.Observe(tbFree, tbRoomy, "auto", 0); s.Observe(tbCrowded, tbCrowded, "auto", 1000); },
-                s => s.Observe(tbCrowded, tbCrowded, "auto", 40_000).Side == TaskbarSide.Right));
+            TbRun(s => { s.Observe(tbFree, tbRoomy, "right", 0); s.Observe(tbCrowded, tbCrowded, "right", 1000); },
+                s => s.Observe(tbCrowded, tbCrowded, "right", 40_000).Side == TaskbarSide.Right));
         Check("return to the right needs spare room and three consecutive verified scans",
             tbState.Side == TaskbarSide.Left &&
-            tbState.Observe(tbFree, tbCrowded, "auto", tbTick += 2000).Side == TaskbarSide.Left &&
-            tbState.Observe(tbFree, tbCrowded, "auto", tbTick += 2000).Side == TaskbarSide.Left &&
-            tbState.Observe(tbFree, tbRoomy, "auto", tbTick += 2000).Side == TaskbarSide.Left &&
-            tbState.Observe(tbFree, tbRoomy, "auto", tbTick += 2000).Side == TaskbarSide.Left &&
-            tbState.Observe(tbFree, tbRoomy, "auto", tbTick += 2000).Side == TaskbarSide.Right);
+            tbState.Observe(tbFree, tbCrowded, "right", tbTick += 2000).Side == TaskbarSide.Left &&
+            tbState.Observe(tbFree, tbCrowded, "right", tbTick += 2000).Side == TaskbarSide.Left &&
+            tbState.Observe(tbFree, tbRoomy, "right", tbTick += 2000).Side == TaskbarSide.Left &&
+            tbState.Observe(tbFree, tbRoomy, "right", tbTick += 2000).Side == TaskbarSide.Left &&
+            tbState.Observe(tbFree, tbRoomy, "right", tbTick += 2000).Side == TaskbarSide.Right);
         Check("a left preference never returns to the right",
             TbRun(s => { s.Observe(tbFree, tbRoomy, "left", 0); },
                 s => Enumerable.Range(1, 6).All(i => s.Observe(tbFree, tbRoomy, "left", i * 2000L).Side == TaskbarSide.Left)));
         Check("when both sides fill up the strip hides after two scans and returns after two scans",
-            TbRun(s => { s.Observe(tbFree, tbRoomy, "auto", 0); },
-                s => s.Observe(tbCovered, tbCovered, "auto", 2000).Side == TaskbarSide.Right &&
-                     s.Observe(tbCovered, tbCovered, "auto", 4000).Side is null &&
-                     s.Observe(tbFree, tbRoomy, "auto", 6000).Side is null &&
-                     s.Observe(tbFree, tbRoomy, "auto", 8000).Side == TaskbarSide.Right));
+            TbRun(s => { s.Observe(tbFree, tbRoomy, "right", 0); },
+                s => s.Observe(tbCovered, tbCovered, "right", 2000).Side == TaskbarSide.Right &&
+                     s.Observe(tbCovered, tbCovered, "right", 4000).Side is null &&
+                     s.Observe(tbFree, tbRoomy, "right", 6000).Side is null &&
+                     s.Observe(tbFree, tbRoomy, "right", 8000).Side == TaskbarSide.Right));
         Check("changing the strip size or placement preference decides afresh",
-            TbRun(s => { s.Observe(tbCrowded, tbCrowded, "auto", 0); s.Invalidate(); },
-                s => !s.Placed && s.Observe(tbFree, tbRoomy, "auto", 2000) is { Side: TaskbarSide.Right, Changed: true }));
+            TbRun(s => { s.Observe(tbCrowded, tbCrowded, "right", 0); s.Invalidate(); },
+                s => !s.Placed && s.Observe(tbFree, tbRoomy, "right", 2000) is { Side: TaskbarSide.Right, Changed: true }));
         static bool TbRun(Action<TaskbarPlacementState> arrange, Func<TaskbarPlacementState, bool> verify)
         {
             var subject = new TaskbarPlacementState();
@@ -502,33 +660,58 @@ internal static partial class SelfTest
         var tbScan = TaskbarScanResult.Parse(TaskbarScanResult.Success(1700, "tray window", [weather, crowdedRight]).ToJson());
         var tbCrowdedB = TaskbarPlacement.Measure(taskbar, 1700, [weather, new System.Drawing.Rectangle(1560, 1040, 120, 40)], 160, 18, 4);
         Check("a layout that is still moving restarts the confirmation; a settled one moves the strip in two looks",
-            TbRun(s => { s.Observe(tbFree, tbRoomy, "auto", 0); s.Observe(tbCrowded, tbCrowded, "auto", 150); },
-                s => s.Pending && s.Observe(tbCrowdedB, tbCrowdedB, "auto", 300).Side == TaskbarSide.Right
-                     && s.Observe(tbCrowdedB, tbCrowdedB, "auto", 450).Side == TaskbarSide.Left && !s.Pending));
+            TbRun(s => { s.Observe(tbFree, tbRoomy, "right", 0); s.Observe(tbCrowded, tbCrowded, "right", 150); },
+                s => s.Pending && s.Observe(tbCrowdedB, tbCrowdedB, "right", 300).Side == TaskbarSide.Right
+                     && s.Observe(tbCrowdedB, tbCrowdedB, "right", 450).Side == TaskbarSide.Left && !s.Pending));
         Check("return to the right takes three settled looks about 200 ms apart (about 0.6 s with the quick scans)",
-            TbRun(s => { s.Observe(tbCrowded, tbCrowded, "auto", 0); },
-                s => s.Observe(tbFree, tbRoomy, "auto", 200).Side == TaskbarSide.Left && s.Pending
-                     && s.Observe(tbFree, tbRoomy, "auto", 400).Side == TaskbarSide.Left
-                     && s.Observe(tbFree, tbRoomy, "auto", 600).Side == TaskbarSide.Right));
+            TbRun(s => { s.Observe(tbCrowded, tbCrowded, "right", 0); },
+                s => s.Observe(tbFree, tbRoomy, "right", 200).Side == TaskbarSide.Left && s.Pending
+                     && s.Observe(tbFree, tbRoomy, "right", 400).Side == TaskbarSide.Left
+                     && s.Observe(tbFree, tbRoomy, "right", 600).Side == TaskbarSide.Right));
         Check("after a display change the first placement waits for two identical looks, so a half-built layout is never used",
             TbRun(s => s.Invalidate(requireSettled: true),
-                s => s.Observe(tbFree, tbRoomy, "auto", 0) is { Side: null, Reason: TaskbarPlacementState.WaitingSettled } && !s.Placed
-                     && s.Observe(tbCrowded, tbCrowded, "auto", 150) is { Side: null, Reason: TaskbarPlacementState.WaitingSettled }
-                     && s.Observe(tbCrowded, tbCrowded, "auto", 300) is { Side: TaskbarSide.Left, Changed: true } && s.Placed));
+                s => s.Observe(tbFree, tbRoomy, "right", 0) is { Side: null, Reason: TaskbarPlacementState.WaitingSettled } && !s.Placed
+                     && s.Observe(tbCrowded, tbCrowded, "right", 150) is { Side: null, Reason: TaskbarPlacementState.WaitingSettled }
+                     && s.Observe(tbCrowded, tbCrowded, "right", 300) is { Side: TaskbarSide.Left, Changed: true } && s.Placed));
         Check("after a display change with no room anywhere, 'no room' is reported only for a settled layout",
             TbRun(s => s.Invalidate(requireSettled: true),
-                s => s.Observe(tbCovered, tbCovered, "auto", 0).Reason == TaskbarPlacementState.WaitingSettled
-                     && s.Observe(tbCovered, tbCovered, "auto", 150) is { Side: null, Reason: "no room on either side" }));
+                s => s.Observe(tbCovered, tbCovered, "right", 0).Reason == TaskbarPlacementState.WaitingSettled
+                     && s.Observe(tbCovered, tbCovered, "right", 150) is { Side: null, Reason: "no room on either side" }));
+        // The user's taskbar of 2026-12-26: buttons from 452 to 1469, tray at 1583, 106 px free beside it, strip 114 px.
+        var win11 = new System.Drawing.Rectangle(0, 1032, 1920, 48);
+        var win11Buttons = new System.Drawing.Rectangle(452, 1032, 1017, 48);
+        var win11Room = TaskbarPlacement.Measure(win11, 1583, [win11Buttons], 114, 18, 4);
+        var win11Weather = TaskbarPlacement.Measure(win11, 1583, [new System.Drawing.Rectangle(0, 1032, 150, 48), win11Buttons], 114, 18, 4);
+        var win10Room = TaskbarPlacement.Measure(win11, 1583, [new System.Drawing.Rectangle(0, 1032, 1469, 48)], 114, 18, 4);
+        Check("a full right side puts the strip directly left of Start, not at the far left, also with the weather widget there",
+            win11Room is { Right: null, Left: { Left: 334, Right: 448 } } && TaskbarPlacement.Prefer(win11Room, "auto") == TaskbarSide.Left
+            && win11Weather.Left is { Right: 448 } && TaskbarPlacement.WidestFree(win11, 1583, [win11Buttons], 18, 4) == 444);
+        Check("a taskbar aligned to the left has no place left of Start: the strip stays on the right and gets narrower",
+            win10Room is { Right: null, Left: null } && TaskbarPlacement.WidestFree(win11, 1583, [new System.Drawing.Rectangle(0, 1032, 1469, 48)], 18, 4) == 106);
+        // Two devices as on the real taskbar of 2026-12-26: 114 px, and 112, 106 and 90 px were free.
+        var fitLevels = TaskbarFit.Levels([(51, 1), (51, 1)], [40, 76], 12);
+        int[] fitWidths = fitLevels.Select(level => (int)level.Width).ToArray();
+        Check("a narrower strip: closer together first, then only the lowest battery",
+            fitWidths.SequenceEqual([114, 104, 49]) && fitLevels[1].Shown.SequenceEqual([0, 1]) && fitLevels[2].Shown.SequenceEqual([0])
+            && TaskbarFit.Levels([(51, 1), (51, 1)], [80, 20], 12)[^1].Shown.SequenceEqual([1])
+            && TaskbarFit.Levels([(51, 1), (51, 1)], [null, 90], 12)[^1].Shown.SequenceEqual([1])
+            && TaskbarFit.Levels([(51, 1)], [50], 12).Select(level => level.Width).SequenceEqual([51d, 49d])
+            && new[] { (112, 1), (106, 1), (90, 2), (10, 2), (150, 0) }.All(x => new TaskbarFit().Observe(x.Item1, fitWidths, 8, true) == x.Item2));
+        var fitRun = new TaskbarFit();
+        int[] fitSeen = new[] { 150, 112, 112, 120, 120, 120, 122, 122, 122, 90, 95, 95 }.Select(px => fitRun.Observe(px, fitWidths, 8, false)).ToArray();
+        Check("the strip gets narrower after two equal looks and wider after three with spare room; a moving layout counts afresh",
+            fitSeen.SequenceEqual([0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 2]) && !fitRun.Pending);
+
         byte[] cgPlug = new byte[65]; cgPlug[1] = 0xBB; cgPlug[2] = 0x01; cgPlug[3] = 0x03;     // captured: 00 BB 01 03 ...
         byte[] cgUnplug = new byte[65]; cgUnplug[1] = 0xBB; cgUnplug[2] = 0x03; cgUnplug[3] = 0x03; // captured: 00 BB 03 03 ...
         Check("Nova 5 charge announcement: exactly the two captured reports are understood, with or without the report id",
-            SteelSeriesProvider.Nova5ChargeEvent(cgPlug) == true && SteelSeriesProvider.Nova5ChargeEvent(cgUnplug) == false
-            && SteelSeriesProvider.Nova5ChargeEvent(cgPlug[1..]) == true && SteelSeriesProvider.Nova5ChargeEvent(cgUnplug[1..]) == false
-            && SteelSeriesProvider.Nova5ChargeEvent(new byte[] { 0x00, 0xBB, 0x02, 0x03 }) is null
-            && SteelSeriesProvider.Nova5ChargeEvent(new byte[] { 0x00, 0xBB, 0x01, 0x04 }) is null
-            && SteelSeriesProvider.Nova5ChargeEvent(new byte[] { 0x00, 0xB0, 0x01, 0x03 }) is null
-            && SteelSeriesProvider.Nova5ChargeEvent(new byte[] { 0x00, 0xBB }) is null && SteelSeriesProvider.Nova5ChargeEvent([]) is null);
-        var cgListener = new ChargeEventListener(_ => true, SteelSeriesProvider.Nova5ChargeEvent);
+            SteelSeriesProvider.Nova5Announcement(cgPlug) == new Announcement(Charging: true) && SteelSeriesProvider.Nova5Announcement(cgUnplug) == new Announcement(Charging: false)
+            && SteelSeriesProvider.Nova5Announcement(cgPlug[1..]) == new Announcement(Charging: true) && SteelSeriesProvider.Nova5Announcement(cgUnplug[1..]) == new Announcement(Charging: false)
+            && SteelSeriesProvider.Nova5Announcement(new byte[] { 0x00, 0xBB, 0x02, 0x03 }) is null
+            && SteelSeriesProvider.Nova5Announcement(new byte[] { 0x00, 0xBB, 0x01, 0x04 }) is null
+            && SteelSeriesProvider.Nova5Announcement(new byte[] { 0x00, 0xB0, 0x01, 0x03 }) is null
+            && SteelSeriesProvider.Nova5Announcement(new byte[] { 0x00, 0xBB }) is null && SteelSeriesProvider.Nova5Announcement([]) is null);
+        var cgListener = new ChargeEventListener(_ => true, SteelSeriesProvider.Nova5Announcement);
         int cgRaised = 0;
         cgListener.Changed += () => cgRaised++;
         cgListener.Feed(cgPlug); cgListener.Feed(cgPlug); cgListener.Feed(new byte[] { 0x00, 0xBB, 0x02, 0x03 });
@@ -576,7 +759,7 @@ internal static partial class SelfTest
         Check("repeated cable events from several sources of different vendors only cover their own vendor",
             CableWindow.IsSideEffect(new (ushort, DateTime?)[] { (0x1038, cbNow.AddSeconds(-20)), (0x046D, cbNow.AddSeconds(-2)) }, "046D:C547", cbNow)
             && !CableWindow.IsSideEffect(new (ushort, DateTime?)[] { (0x1038, cbNow.AddSeconds(-20)), (0x046D, cbNow.AddSeconds(-2)) }, "1038:2232", cbNow));
-        var cbListener = new ChargeEventListener(_ => true, SteelSeriesProvider.Nova5ChargeEvent);
+        var cbListener = new ChargeEventListener(_ => true, SteelSeriesProvider.Nova5Announcement);
         cbListener.Feed(cgPlug);
         var cbHeard = cbListener.LastHeardUtc;
         cbListener.Stop();
@@ -622,7 +805,7 @@ internal static partial class SelfTest
         var rcCollection = new HidCollection { Path = "rc-1", Vid = 0x1038, Pid = 0x2232, UsagePage = 0xFF00, Usage = 0x01, InputLen = 65 };
         var rcMouse = new HidCollection { Path = "rc-m", Vid = 0x1038, Pid = 0x2232, UsagePage = 0x01, Usage = 0x02, InputLen = 8 };
         var rcSources = new List<ChargeFakeSource>();
-        var rcListener = new ChargeEventListener(c => c.Pid == 0x2232, SteelSeriesProvider.Nova5ChargeEvent,
+        var rcListener = new ChargeEventListener(c => c.Pid == 0x2232, SteelSeriesProvider.Nova5Announcement,
             (_, feed) => { var source = new ChargeFakeSource(feed); rcSources.Add(source); return source; }, _ => false);
         rcListener.Ensure(new[] { rcMouse });
         bool rcNoMouse = rcSources.Count == 0 && !rcListener.IsListening;
@@ -637,6 +820,171 @@ internal static partial class SelfTest
         rcSources[1].Feed(cgUnplug);
         Check("passive charge listener after a reconnect: ignores mouse/keyboard collections, opens once, notices a lost device, opens again, forgets the old state, then follows the new announcements",
             rcNoMouse && rcFirst && rcLost && rcReopened && rcListener.Latest is { Charging: false });
+        // --- Nova 5: percentage and on/off announced by the headset (captures of 2026-12-09) ---
+        static byte[] Nv(byte kind, byte value, byte third) { var r = new byte[65]; r[1] = kind; r[2] = value; r[3] = third; return r; }
+        Check("Nova 5 announcements: percentage B7 and power B9 as captured; other kinds, values out of range and other third bytes are ignored",
+            SteelSeriesProvider.Nova5Announcement(Nv(0xB7, 0x61, 0x03)) == new Announcement(Percent: 97)
+            && SteelSeriesProvider.Nova5Announcement(Nv(0xB7, 0x60, 0x02)) == new Announcement(Percent: 96)
+            && SteelSeriesProvider.Nova5Announcement(Nv(0xB7, 0x64, 0x03)) == new Announcement(Percent: 100)
+            && SteelSeriesProvider.Nova5Announcement(Nv(0xB9, 0x02, 0x02)) == new Announcement(On: false)
+            && SteelSeriesProvider.Nova5Announcement(Nv(0xB9, 0x03, 0x03)) == new Announcement(On: true)
+            && SteelSeriesProvider.Nova5Announcement(Nv(0xB9, 0x03, 0x02)) == new Announcement(On: true)
+            && SteelSeriesProvider.Nova5Announcement(Nv(0xB7, 0x65, 0x03)) is null && SteelSeriesProvider.Nova5Announcement(Nv(0xB7, 0x00, 0x03)) is null
+            && SteelSeriesProvider.Nova5Announcement(Nv(0xB9, 0x01, 0x03)) is null && SteelSeriesProvider.Nova5Announcement(Nv(0xB7, 0x61, 0x00)) is null
+            && SteelSeriesProvider.Nova5Announcement(Nv(0xB0, 0x03, 0x03)) is null);
+        var nvNow = DateTime.UtcNow;
+        DeviceEntry NvRow(BatteryReading r, bool on = true) => new() { Key = "steelseries:2232", DisplayName = "Headset", HardwareId = "1038:2232", Reading = r, IsConnected = on, Kind = DeviceKind.Headset };
+        var nvRead = NvRow(BatteryReading.Percentage(97, observedUtc: nvNow.AddMinutes(-20), confirmedCharging: false));
+        var nvPlug = new ChargeEvent(true, nvNow.AddMinutes(-10));
+        var nv98 = AnnouncementOverlay.Apply(nvRead, new(nvPlug, new LevelEvent(98, nvNow.AddMinutes(-5)), null), nvNow, out bool nvP1);
+        var nv100 = AnnouncementOverlay.Apply(nv98!, new(nvPlug, new LevelEvent(100, nvNow), null), nvNow, out _);
+        var nv99 = AnnouncementOverlay.Apply(nv100!, new(nvPlug, new LevelEvent(99, nvNow.AddSeconds(1)), null), nvNow.AddSeconds(1), out _);
+        var nvOut = AnnouncementOverlay.Apply(nv99!, new(new ChargeEvent(false, nvNow.AddSeconds(2)), new LevelEvent(99, nvNow.AddSeconds(1)), null), nvNow.AddSeconds(2), out _);
+        Check("percentage while charging: 98 charging, 100 fully charged, 99 stays full (no repeated notices), unplugged clears it; the age is the announcement's",
+            nv98 is { Reading: { Percent: 98, ConfirmedCharging: true, IsCharging: true }, IsLive: true } && !nvP1 && nv98.Reading.EffectiveObservedUtc == nvNow.AddMinutes(-5)
+            && nv100 is { Reading: { Percent: 100, ConfirmedCharging: false, ChargingStateKnown: true } } && nv100.Reading.ChargeText == L.T("carga completa", "fully charged")
+            && nv99 is { Reading: { Percent: 99, ConfirmedCharging: false } } && nv99.Reading.ChargeText == L.T("carga completa", "fully charged")
+            && nvOut is { Reading: { Percent: 99, ConfirmedCharging: false, ChargeText: null } });
+        Check("an announced percentage never replaces a newer real read, and is applied only once",
+            AnnouncementOverlay.Apply(NvRow(BatteryReading.Percentage(90, observedUtc: nvNow, confirmedCharging: true)), new(nvPlug, new LevelEvent(98, nvNow.AddSeconds(-1)), null), nvNow, out _) is null
+            && AnnouncementOverlay.Apply(nv98!, new(nvPlug, new LevelEvent(98, nvNow.AddMinutes(-5)), null), nvNow, out _) is null);
+        var nvOffAt = new PowerEvent(false, nvNow);
+        var nvOffRow = AnnouncementOverlay.Apply(nv98!, new(nvPlug, null, nvOffAt), nvNow.AddSeconds(1.6), out bool nvP2);
+        Check("switched off: applied only after 1.5 s, a dropout that came back leaves the row alone, a newer read wins",
+            AnnouncementOverlay.Apply(nv98!, new(nvPlug, null, nvOffAt), nvNow.AddSeconds(1), out _) is null
+            && nvOffRow is { IsConnected: false, Reading.Status: ReadingStatus.Disconnected } && nvP2
+            && AnnouncementOverlay.Apply(nv98!, new(nvPlug, null, new PowerEvent(true, nvNow.AddSeconds(1))), nvNow.AddSeconds(3), out _) is null
+            && AnnouncementOverlay.Apply(NvRow(BatteryReading.Percentage(90, observedUtc: nvNow.AddSeconds(1))), new(null, null, nvOffAt), nvNow.AddSeconds(5), out _) is null
+            && AnnouncementOverlay.Apply(nvOffRow, new(nvPlug, null, nvOffAt), nvNow.AddSeconds(9), out _) is null);
+        var nvOnAt = new PowerEvent(true, nvNow.AddSeconds(20));
+        var nvBack = AnnouncementOverlay.Apply(nvOffRow!, new(new ChargeEvent(false, nvNow.AddSeconds(20.1)), new LevelEvent(96, nvNow.AddSeconds(20.2)), nvOnAt), nvNow.AddSeconds(20.3), out bool nvP3);
+        Check("switched on: comes back at once with the announced percentage; without one it waits 1.5 s and then shows no value; an unplugged receiver is not revived",
+            nvBack is { IsConnected: true, Reading: { Percent: 96, ConfirmedCharging: false, ChargingStateKnown: true } } && nvP3
+            && AnnouncementOverlay.Apply(nvOffRow!, new(null, new LevelEvent(98, nvNow.AddMinutes(-5)), nvOnAt), nvNow.AddSeconds(21), out _) is null
+            && AnnouncementOverlay.Apply(nvOffRow!, new(null, new LevelEvent(98, nvNow.AddMinutes(-5)), nvOnAt), nvNow.AddSeconds(22), out _) is { IsConnected: true, Reading.Status: ReadingStatus.NoData }
+            && AnnouncementOverlay.Apply(NvRow(BatteryReading.Disconnected("x"), on: false), new(nvPlug, new LevelEvent(98, nvNow.AddMinutes(1)), null), nvNow.AddMinutes(2), out _) is null);
+        Action<byte[]>? nvFeed = null;
+        var nvProvider = new SteelSeriesProvider((_, feed) => { nvFeed = feed; return new ChargeFakeSource(feed); }, _ => false);
+        using (var nvService = new ReadingService(ProviderRegistry.ForTest(nvProvider), new ReadingCache { Persist = false }, new Settings()))
+        {
+            int nvRaised = 0;
+            nvService.LiveValueChanged += () => Interlocked.Increment(ref nvRaised);
+            nvProvider.EnsureListening(new[] { rcCollection });
+            var nvState = new RefreshResult { Devices = new[] { NvRow(BatteryReading.Percentage(96, observedUtc: DateTime.UtcNow.AddMinutes(-1), confirmedCharging: false)) } };
+            int nvSent = HidRequest.Sent;
+            void NvLive(params byte[][] reports)
+            {
+                foreach (var r in reports) nvFeed!(r);
+                nvState = nvService.RefreshLive(nvState, passive: true, bluetooth: false)!;
+            }
+            NvLive(Nv(0xBB, 0x01, 0x03));
+            bool nvCharging = nvState.Devices[0].Reading is { Percent: 96, ConfirmedCharging: true } && nvState.PowerChanged.Count == 0
+                && nvService.IsCableSideEffect("1038:2230");
+            var nvSeen = new List<int?>();
+            foreach (byte level in new byte[] { 0x61, 0x62, 0x63, 0x64 }) { NvLive(Nv(0xB7, level, 0x03)); nvSeen.Add(nvState.Devices[0].Reading.Percent); }
+            int nvSettledLooks = 0;
+            var nvTwice = new ChargeEventListener(_ => true, SteelSeriesProvider.Nova5Announcement);
+            nvTwice.Changed += () => { if (DateTime.UtcNow - nvTwice.Announced!.Value.Power!.Value.SinceUtc >= AnnouncementOverlay.PowerSettle) Interlocked.Increment(ref nvSettledLooks); };
+            nvTwice.Feed(Nv(0xB9, 0x02, 0x02));
+            Thread.Sleep(300);
+            nvTwice.Feed(Nv(0xB9, 0x02, 0x02));
+            NvLive(Nv(0xB9, 0x02, 0x02));
+            bool nvStillThere = nvState.Devices[0].IsConnected;
+            Thread.Sleep(1700); // the listener's own one-shot has fired by now
+            Check("\"off\" sent twice within a second is still looked at once it settled",
+                SpinWait.SpinUntil(() => Volatile.Read(ref nvSettledLooks) == 1, 1000));
+            int nvRaisedAfterOff = Volatile.Read(ref nvRaised);
+            NvLive();
+            bool nvGone = !nvState.Devices[0].IsConnected && nvState.PowerChanged.Contains("steelseries:2232");
+            NvLive(Nv(0xB9, 0x03, 0x03), Nv(0xBB, 0x03, 0x03), Nv(0xB7, 0x61, 0x03));
+            Check("the 2026-12-09 captures replayed through the service: charging, 97-100 %, off, on again at 97 %; nothing is sent to the headset",
+                nvCharging && nvSeen.SequenceEqual(new int?[] { 97, 98, 99, 100 }) && nvStillThere && nvGone && nvRaisedAfterOff >= 7
+                && nvState.Devices[0] is { IsConnected: true, IsLive: true, Reading: { Percent: 97, ConfirmedCharging: false } } && nvState.PowerChanged.Count == 1
+                && nvState.Devices[0].Cache?.Percent == 97 && HidRequest.Sent == nvSent);
+        }
+        var trNow = new DateTime(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+        var trProvider = new TimedFakeProvider();
+        var trSettings = new Settings();
+        using (var trService = new ReadingService(ProviderRegistry.ForTest(trProvider), new ReadingCache { Persist = false }, trSettings))
+        {
+            var trFive = TimeSpan.FromMinutes(5);
+            trService.RememberForTest([rcCollection]);
+            var trState = new RefreshResult { Devices = [TimedFakeProvider.Row(BatteryReading.Percentage(94))], WhenUtc = trNow.AddHours(-2) };
+            trProvider.Next = BatteryReading.Percentage(91);
+            var trFresh = trService.ReadKnown(trState, trFive, trNow);
+            Check("timed reading: a value stuck at 94 % for two hours becomes 91 % without Refresh, with one question",
+                trFresh is { Devices: [{ Reading.Percent: 91, Cache.Percent: 91 }] } && trFresh.WhenUtc == trNow && trProvider.Calls == 1);
+            trProvider.Next = BatteryReading.NoData("asleep");
+            var trAsked = new List<int>();
+            bool trKept = true;
+            for (int minute = 5; minute <= 60; minute += 5)
+            {
+                int trBefore = trProvider.Calls;
+                trKept &= trService.ReadKnown(trFresh!, trFive, trNow.AddMinutes(minute)) is null;
+                if (trProvider.Calls > trBefore) trAsked.Add(minute);
+            }
+            Check("timed reading: a sleeping device keeps its row and is asked less often, at most 15 minutes apart",
+                trKept && trAsked.SequenceEqual([5, 15, 30, 45, 60]));
+            trProvider.Next = BatteryReading.Percentage(90);
+            bool trBack = trService.ReadKnown(trFresh!, trFive, trNow.AddMinutes(75)) is { Devices: [{ Reading.Percent: 90 }] }
+                && trService.ReadKnown(trFresh!, trFive, trNow.AddMinutes(80)) is not null;
+            int trCalls = trProvider.Calls;
+            var trOff = new RefreshResult { Devices = [TimedFakeProvider.Row(BatteryReading.Disconnected("off"), connected: false)] };
+            bool trSkipsOff = trService.ReadKnown(trOff, trFive, trNow.AddMinutes(85)) is null && trProvider.Calls == trCalls;
+            trSettings.ListenOnly = true;
+            Check("timed reading: normal pace returns with the first answer; a disconnected device and \"listen only\" get no question",
+                trBack && trSkipsOff && trService.ReadKnown(trFresh!, trFive, trNow.AddMinutes(90)) is null && trProvider.Calls == trCalls);
+        }
+
+        // --- a mouse that slept through the question is asked again when the pointer moves (2026-12-22) ---
+        var wkProvider = new TimedFakeProvider { Kind = DeviceKind.Mouse };
+        var wkSettings = new Settings();
+        using (var wkService = new ReadingService(ProviderRegistry.ForTest(wkProvider), new ReadingCache { Persist = false }, wkSettings))
+        {
+            var wkFive = TimeSpan.FromMinutes(5);
+            RefreshResult Rows(BatteryReading reading, DeviceKind kind) => new() { WhenUtc = trNow, Devices = [TimedFakeProvider.Row(reading, kind: kind, cached: 55)] };
+            var wkAwake = Rows(BatteryReading.Percentage(55), DeviceKind.Mouse);
+            Check("wake: nobody waits while the mouse answered", !wkService.HasSilentMouse(wkAwake)
+                && wkService.ReadKnown(wkAwake, wkFive, trNow, onlySilentMice: true) is null && wkProvider.Calls == 0);
+            var wkAtStart = Rows(BatteryReading.NoData("asleep"), DeviceKind.Mouse);
+            wkProvider.Next = BatteryReading.Percentage(54);
+            Check("wake: a mouse asleep when Ohm started is read at the first movement, with one question",
+                wkService.HasSilentMouse(wkAtStart) && !wkService.HasSilentMouse(Rows(BatteryReading.NoData("off"), DeviceKind.Headset))
+                && wkService.ReadKnown(wkAtStart, wkFive, trNow, onlySilentMice: true) is { Devices: [{ Reading.Percent: 54 }] } wkRead
+                && !wkService.HasSilentMouse(wkRead) && wkProvider.Calls == 1);
+            wkProvider.Next = BatteryReading.NoData("asleep");
+            wkService.ReadKnown(wkAwake, wkFive, trNow);
+            bool wkWaits = wkService.HasSilentMouse(wkAwake);
+            wkProvider.Next = BatteryReading.Percentage(53);
+            Check("wake: after a silent timed reading the movement does not wait for the 15 minutes",
+                wkWaits && wkService.ReadKnown(wkAwake, wkFive, trNow.AddSeconds(5), onlySilentMice: true) is { Devices: [{ Reading.Percent: 53 }] }
+                && !wkService.HasSilentMouse(wkAwake) && wkProvider.Calls == 3);
+            wkSettings.ListenOnly = true;
+            Check("wake: listen only never asks", !wkService.HasSilentMouse(wkAtStart)
+                && wkService.ReadKnown(wkAtStart, wkFive, trNow, onlySilentMice: true) is null && wkProvider.Calls == 3);
+        }
+        var wake = new WakeRead();
+        Check("wake: a pointer that rests, or the first look, asks nothing",
+            !wake.ShouldRead((1, 1), true, trNow) && !wake.ShouldRead((1, 1), true, trNow.AddSeconds(1)));
+        Check("wake: movement during a game asks nothing and uses up no attempt",
+            !wake.ShouldRead((2, 1), false, trNow.AddSeconds(2)) && wake.ShouldRead((3, 1), true, trNow.AddSeconds(3)));
+        var wkAsked = new List<int>();
+        for (int second = 4; second <= 3600; second++) if (wake.ShouldRead((second, 2), true, trNow.AddSeconds(second))) wkAsked.Add(second);
+        Check("wake: another pointer moving for an hour causes few questions, ever further apart",
+            wkAsked.SequenceEqual([33, 93, 213, 453, 933, 1833, 2733]));
+        wake.Reset();
+        Check("wake: after an answer the next silence starts over", !wake.ShouldRead((1, 1), true, trNow.AddSeconds(3601)) && wake.ShouldRead((2, 1), true, trNow.AddSeconds(3602)));
+        var nvRepeat = new ChargeEventListener(_ => true, SteelSeriesProvider.Nova5Announcement);
+        nvRepeat.Feed(cgUnplug);
+        var nvFirstUnplug = nvRepeat.Latest!.Value.SinceUtc;
+        Thread.Sleep(30);
+        nvRepeat.Feed(cgUnplug);
+        var nvReadBetween = BatteryReading.Percentage(80, observedUtc: nvFirstUnplug.AddMilliseconds(5), confirmedCharging: true);
+        Check("an unplug is not lost when the previous announcement was also an unplug and a read in between said charging",
+            ChargeOverlay.Apply(nvReadBetween, nvRepeat.Latest, DateTime.UtcNow) is { ConfirmedCharging: false });
+        var nvBurst = new ChargeEventListener(_ => true, SteelSeriesProvider.Nova5Announcement);
+        nvBurst.Feed(Nv(0xB9, 0x03, 0x03)); nvBurst.Feed(cgUnplug);
+        Check("the charging state repeated right after switching on is not a cable event", nvBurst.LastHeardUtc is null && nvBurst.Latest is { Charging: false });
         Check("after fullscreen the strip waits for one fresh layout, never longer than 1.5 s, and never when it was not hidden by fullscreen",
             StripShowGate.MustWaitForLayout(1000, 900, 1100) && !StripShowGate.MustWaitForLayout(1000, 1050, 1100)
             && !StripShowGate.MustWaitForLayout(1000, 900, 2501) && StripShowGate.MustWaitForLayout(1000, 900, 2500)
@@ -659,6 +1007,21 @@ internal static partial class SelfTest
         var tbUser = new TaskbarRaisePolicy();
         Check("twenty quick panel open/close cycles (two event-driven raises each, 400 ms apart) are never blocked",
             Enumerable.Range(0, 20).All(i => tbUser.TryRaise(i * 400L, true, out _) && tbUser.TryRaise(i * 400L + 130, true, out _)));
+        string[] mustBeTurkish = ["read 2 dk önce", "live · eşik: %20", "range", "Windows language", "New devices · 3", "Restart and update to 0.2.8", "level out of range (120)",
+            "headset off or far from the receiver; turn it on and refresh", "Receiving data from 2 devices", "Device 2", "Xbox Controller"];
+        Check("texts that used to stay in English are translated to Turkish", mustBeTurkish.All(text => Turkish.Of(text) != text)
+            && Turkish.Of("read 2 dk önce") == "2 dk önce okundu" && Turkish.Of("read şimdi") == "şimdi okundu");
+        var uiBefore = System.Globalization.CultureInfo.CurrentUICulture;
+        string Auto(string culture) { System.Globalization.CultureInfo.CurrentUICulture = new(culture); return L.Resolve("auto"); }
+        bool follows = Auto("tr-TR") == "tr" && Auto("en-US") == "en" && Auto("pt-BR") == "pt" && Auto("fr-FR") == "fr" && Auto("ru-RU") == "ru" && Auto("zh-TW") == "zh-TW"
+            && Auto("de-DE") == "en" && L.Resolve("tr") == "tr" && new Settings().Language == "auto";
+        System.Globalization.CultureInfo.CurrentUICulture = uiBefore;
+        Check("a new installation follows the language of Windows, uses English when there is no translation, and a chosen language wins", follows);
+        Check("screenshot tools are not fullscreen programs, games and browsers are not screenshot tools",
+            CaptureTools.Contains("SnippingTool") && CaptureTools.Contains("sharex") && !CaptureTools.Contains("brave") && !CaptureTools.Contains(""));
+        var tbTwice = new TaskbarRaisePolicy();
+        Check("a click that raises the taskbar twice within milliseconds gets both raises, without the 120 ms spacing",
+            tbTwice.TryRaise(1000, true, out _) && tbTwice.TryRaise(1003, true, out _) && !tbTwice.TryRaise(1010, false, out _));
         var tbMixed = new TaskbarRaisePolicy();
         Check("an unexplained-contention pause never blocks the raise for a real click",
             Enumerable.Range(0, 10).All(i => tbMixed.TryRaise(i * 200L, false, out _))
@@ -669,6 +1032,17 @@ internal static partial class SelfTest
             Enumerable.Range(0, 60).All(i => tbFlood.TryRaise(i * 150L, true, out _))
             && !tbFlood.TryRaise(9000, true, out bool tbFloodCooldown) && tbFloodCooldown
             && !tbFlood.TryRaise(9500, true, out _) && tbFlood.TryRaise(10001, true, out _));
+        // Explorer raising the taskbar every 10 ms for 16 s, as in the user's drag of 2026-12-26.
+        var tbDrag = new TaskbarRaisePolicy();
+        int tbDragRaises = Enumerable.Range(0, 1600).Count(i => tbDrag.IsDragging(i * 10L, true) && tbDrag.TryRaiseInDrag());
+        Check("dragging a tray icon: after 3 raises the strip stays hidden instead of flickering, and the other counts stay untouched",
+            tbDragRaises == 3 && Enumerable.Range(0, 10).All(i => tbDrag.TryRaise(20_000 + i * 200L, false, out _)));
+        Check("the next drag or click starts counting afresh, a short slip of the button does not",
+            tbDrag.IsDragging(20_000, true) && tbDrag.TryRaiseInDrag() && tbDrag.TryRaiseInDrag() && tbDrag.TryRaiseInDrag() && !tbDrag.TryRaiseInDrag()
+            && tbDrag.IsDragging(20_200, true) && !tbDrag.TryRaiseInDrag());
+        var tbDrop = new TaskbarRaisePolicy();
+        Check("the drag rules end 0.3 s after the mouse button is let go",
+            !tbDrop.IsDragging(1000, false) && tbDrop.IsDragging(1000, true) && tbDrop.IsDragging(1299, false) && !tbDrop.IsDragging(1300, false));
         Check("a raise belongs to an event only within 1.5 s of it, and never when there was no event",
             !TaskbarRaisePolicy.IsEventDriven(1000, 0) && TaskbarRaisePolicy.IsEventDriven(2000, 1000)
             && TaskbarRaisePolicy.IsEventDriven(2500, 1000) && !TaskbarRaisePolicy.IsEventDriven(2501, 1000));
@@ -1088,6 +1462,29 @@ internal static partial class SelfTest
         Check("ble R1mouse1 e' mouse", Known.BluetoothKind(null, "R1mouse1") == DeviceKind.Mouse);
         Check("ble 8BitDo e' controle", Known.BluetoothKind(null, "8BitDo Ultimate 2C Wireless") == DeviceKind.Gamepad);
         Check("nome desconhecido e' generico", Known.BluetoothKind(null, "Desview") == DeviceKind.Generic);
+        Check("Bluetooth: earbuds, speakers, phones, watches and pens have their own kind",
+            Known.BluetoothKind(0x240404, "Galaxy Buds2 Pro") == DeviceKind.Earbuds && Known.BluetoothKind(null, "WF-1000XM5") == DeviceKind.Earbuds
+            && Known.BluetoothKind(0x240418, "Ömer's AirPods Pro") == DeviceKind.Earbuds && Known.BluetoothKind(0x240418, "AirPods Max") == DeviceKind.Headset
+            && Known.BluetoothKind(0x240404, "Tronsmart Speaker") == DeviceKind.Speaker && Known.BluetoothKind(0x240414, "JBL Flip 6") == DeviceKind.Speaker
+            && Known.BluetoothKind(0x240428, "X") == DeviceKind.Speaker && Known.BluetoothKind(0x240410, "X") == DeviceKind.Microphone
+            && Known.BluetoothKind(0x5A020C, "Pixel 9") == DeviceKind.Phone && Known.BluetoothKind(null, "Ömer's iPhone") == DeviceKind.Phone
+            && Known.BluetoothKind(0x000704, "X") == DeviceKind.Watch && Known.BluetoothKind(null, "Galaxy Watch6 (AB12)") == DeviceKind.Watch
+            && Known.BluetoothKind(0x00051C, "X") == DeviceKind.Pen && Known.BluetoothKind(null, "Surface Pen") == DeviceKind.Pen);
+        Check("Bluetooth: a word inside another word does not decide the kind",
+            Known.BluetoothKind(null, "Some Headphone") == DeviceKind.Headset && Known.BluetoothKind(null, "OpenRun") == DeviceKind.Generic
+            && Known.BluetoothKind(0x240418, "WH-1000XM5") == DeviceKind.Headset);
+        Check("every device kind has a Turkish name, and the stored numbers did not move",
+            Enum.GetValues<DeviceKind>().All(kind => Turkish.Of(kind.ToString()) != kind.ToString())
+            && (int)DeviceKind.Microphone == 5 && (int)DeviceKind.Earbuds == 6);
+        Check("the accent color is kept when it is valid, replaced when it is not, and reset with its page",
+            Settings.ImportBackup("{\"appearance\":\"solid\",\"AccentColor\":\"#4CC2FF\"}").AccentColor == "#4CC2FF"
+            && Settings.ImportBackup("{\"appearance\":\"solid\",\"AccentColor\":\"windows\"}").AccentColor == "windows"
+            && Settings.ImportBackup("{\"appearance\":\"solid\",\"AccentColor\":\"#12\"}").AccentColor == "default"
+            && Settings.ImportBackup("{\"appearance\":\"solid\",\"AccentColor\":null}").AccentColor == "default"
+            && Settings.ImportBackup("{\"appearance\":\"solid\"}").AccentColor == "default");
+        var accentReset = new Settings { AccentColor = "#4CC2FF" };
+        SettingsCategories.Reset(accentReset, "appearance");
+        Check("resetting Appearance resets the accent color", accentReset.AccentColor == "default");
         Check("mouse com teclado de macro e' mouse", Known.KindFromUsages(new (ushort, ushort)[] { (0x01, 0x06), (0x01, 0x02) }) == DeviceKind.Mouse);
         Check("telefonia e' fone", Known.KindFromUsages(new (ushort, ushort)[] { (0x0C, 0x01), (0x0B, 0x01) }) == DeviceKind.Headset);
 
@@ -1104,6 +1501,13 @@ internal static partial class SelfTest
         var chargingRow = PanelView.Row(chargingHeadset, 20, now);
         Check("charging preserves low bar without warning", chargingRow.IsCharging && chargingRow.IsBelowThreshold &&
             !chargingRow.IsLow && chargingRow.Note is null && !BatteryAlertPolicy.CanWarnLow(chargingHeadset, now));
+        Check("wired devices say they have no battery, a microphone is not a headset, and an unknown model is still \"not supported yet\"",
+            Known.KindFromUsages(new (ushort, ushort)[] { (0x0C, 0x01), (0x0B, 0x01) }, "HyperX QuadCast 2") == DeviceKind.Microphone
+            && Known.NoBatteryReason(0x03F0, 0x09AF, "HyperX QuadCast 2 Controller") is not null
+            && Known.NoBatteryReason(0x1038, 0x1622, "SteelSeries Apex 3 TKL") is not null
+            && Known.NoBatteryReason(0x2F4C, 0x1000, "X570-USBHID-LED") is not null
+            && Known.NoBatteryReason(0x1038, 0x1234, "SteelSeries Something Wireless") is null
+            && Turkish.Of("Plus 4 it found but can’t read yet. They’re under “Show others” at the bottom of the panel.").StartsWith("Pilini", StringComparison.Ordinal));
         Check("Apex 3 TKL composite HID is a keyboard",
             Known.KindFromUsages(new (ushort, ushort)[] { (1, 2), (1, 6) }, "SteelSeries Apex 3 TKL") == DeviceKind.Keyboard);
         Check("ao vivo nao mostra idade", baixo.Age is null && !baixo.IsStale);
@@ -1124,6 +1528,16 @@ internal static partial class SelfTest
         var guardado = new CachedReading { Percent = 70, TimestampUtc = now.AddMinutes(-1) };
         var doCache = PanelView.Row(Dev("c", BatteryReading.NoData("mouse parado"), cache: guardado), 20, now);
         Check("valor do cache e' antigo mesmo recente", doCache.IsStale && doCache.Percent == 70);
+        var today = PanelView.Row(Dev("d", BatteryReading.Percentage(60)), 20, now);
+        Check("second line of a device says the one thing worth knowing",
+            PanelView.Detail(today with { Remaining = "R" }, false) == "R"
+            && PanelView.Detail(today with { Origin = "Bluetooth" }, false) == Known.OriginLabel("Bluetooth")
+            && PanelView.Detail(today with { Remaining = "R" }, true) == L.T("lendo…", "reading…")
+            && PanelView.Detail(chargingRow with { Remaining = null }, false) == L.T("carregando", "charging")
+            && PanelView.Detail(velho, false).Contains(velho.Age!)
+            && PanelView.Detail(velho with { Remaining = "R" }, false) == $"R · {velho.Age}"
+            && PanelView.Detail(velho with { IsGone = true }, false).StartsWith(L.T("Desconectado", "Disconnected"), StringComparison.Ordinal)
+            && PanelView.Detail(PanelView.Row(Dev("cable", BatteryReading.Charging()), 20, now), false) is { Length: > 5 } cableText && !cableText.EndsWith('.'));
         Check("cabo sem numero e' cabo", PanelView.Row(Dev("8bitdo", BatteryReading.Charging()), 20, now).ValueKind == ValueKind.Cable);
 
         var ordem = PanelView.MainRows(new[]
@@ -1193,6 +1607,12 @@ internal static partial class SelfTest
         Check("ss nova 7 carregando", SteelSeriesProvider.Nova7(B(0xB0, 0x00, 62, 0x01), 0x22A1)?.ChargeText == "carregando");
         Check("ss nova 7 desligado", SteelSeriesProvider.Nova7(B(0xB0, 0x00, 62, 0x00), 0x22A1) is null);
         Eq("ss nova 5 percentual", 44, SteelSeriesProvider.Nova5(B(0xB0, 0x03, 0x00, 44, 0x00), 0x2232)?.Percent);
+        var nv5Spec = SteelSeriesProvider.SpecFor(0x2232)!;
+        Check("ss nova 5: resposta de outra pergunta (SteelSeries GG) nao vira percentual; as outras linhas seguem aceitando",
+            nv5Spec.IsReply(B(0x00, 0xB0, 0x03, 0x03, 0x61, 0x03)) && !nv5Spec.IsReply(B(0x00, 0x10, 0x30, 0x2E, 0x30, 0x31))
+            && !nv5Spec.IsReply(B(0x00, 0xA0, 0x1E, 0x04, 0x00, 0x00)) && !nv5Spec.IsReply(B(0x00))
+            && SteelSeriesProvider.SpecFor(0x2202)!.IsReply(B(0x00, 0x10, 0x30, 0x2E, 0x30)));
+        Check("ss nova 5 100% no cabo = carga completa", SteelSeriesProvider.Nova5(B(0xB0, 0x03, 0x03, 100, 0x01), 0x2232) is { Percent: 100, ConfirmedCharging: false, ChargeText: not null });
         Check("ss nova 5 desligado", SteelSeriesProvider.Nova5(B(0xB0, 0x02, 0x00, 44, 0x00), 0x2232) is null);
         Eq("ss gamebuds o mais fraco", 40, SteelSeriesProvider.GameBuds(B(0xB0, 0, 0, 0x03, 0x03, 70, 40), 0x230A)?.Percent);
         Check("ss gamebuds no estojo", SteelSeriesProvider.GameBuds(B(0xB0, 0, 0, 0x02, 0x02, 70, 40), 0x230A) is null);
@@ -1248,6 +1668,43 @@ internal static partial class SelfTest
         Check("razer handles teclado e nari", new RazerProvider().Handles(0x1532, 0x0290) && new RazerProvider().Handles(0x1532, 0x051C));
 
         Check("razer handles so 1532", new RazerProvider().Handles(0x1532, 0x00B7) && !new RazerProvider().Handles(0x046D, 0x00B7));
+
+        // --- What each brand says about charging. "?" = it does not say, did not answer, or sent an unknown code. ---
+        static string Power(BatteryReading? r) => r is null ? "none" : r.ConfirmedCharging ? "charging" : r.OnCable ? "full" : r.ChargingStateKnown ? "off" : "?";
+        static string All(IEnumerable<BatteryReading?> readings) => string.Join(" ", readings.Select(Power));
+        Check("logitech: 0 in use, 1 and 2 charging, 3 full, an error is not known",
+            All(new byte[] { 0, 1, 2, 3, 4 }.Select(s => LogitechProvider.ParseUnified(B(64, 0x04, s, 0x00)))) == "off charging charging full ?"
+            && All(new byte[] { 0, 1, 2, 3, 4, 5, 6, 7 }.Select(s => LogitechProvider.ParseStatus(B(50, 30, s)))) == "off charging charging full charging ? ? ?"
+            && All(new byte[] { 0x00, 0x80, 0x81, 0x82 }.Select(s => LogitechProvider.ParseVoltage(B(0x0E, 0xD8, s)))) == "off charging full ?"
+            && All(new byte[] { 0x01, 0x03, 0x07, 0x0F }.Select(s => LogitechProvider.ParseHeadset(B(0x11, 0xFF, 0x08, 0x0A, 0x0F, 0x0A, s), g633))) == "off charging full ?");
+        byte[] RazerCharge(byte value, byte status = 0x02) { var r = new byte[90]; r[0] = status; r[9] = value; return r; }
+        Check("razer: the reply decides; no reply is not known; a mouse on AA batteries is never charging",
+            All([RazerProvider.ToReading(0x00B7, 60, RazerCharge(1)), RazerProvider.ToReading(0x00B7, 60, RazerCharge(0)), RazerProvider.ToReading(0x00B7, 60, RazerCharge(1, 0x04)),
+                RazerProvider.ToReading(0x00B7, 60, null), RazerProvider.ToReading(0x0083, 60, null), RazerProvider.ToReading(0x00D4, 60, null)]) == "charging off ? ? off ?");
+        var hxLevel = B(0x06, 0xFF, 0xBB, 0x02, 0, 0, 0, 66);
+        Check("hyperx: the reply decides; no reply is not known; the Flight gives a level only off the charger",
+            All([HyperXProvider.ParseCloudII(hxLevel, B(0x06, 0xFF, 0xBB, 0x03, 0x01)), HyperXProvider.ParseCloudII(hxLevel, B(0x06, 0xFF, 0xBB, 0x03, 0x00)), HyperXProvider.ParseCloudII(hxLevel, null),
+                HyperXProvider.ParseAlpha2(B(0x51, 0x02, 73, 0x01)), HyperXProvider.ParseAlpha2(B(0x51, 0x02, 73, 0x00)), HyperXProvider.ParseDart(B(0x51, 0, 0, 0x03, 57, 0x00)),
+                HyperXProvider.ParseFlight(B(0x21, 0xFF, 0x05, 0x0E, 0xD8))]) == "charging off ? charging off off off");
+        Check("corsair: Virtuoso 1 charging, 2 in use, the rest not known; Void 5 charging, 4 full at 100 %; the receivers do not say",
+            CorsairProvider.VirtuosoCharging(B(0x01, 0x01, 0x02, 0x00, 0x01)) == true && CorsairProvider.VirtuosoCharging(B(0x01, 0x01, 0x02, 0x00, 0x02)) == false
+            && CorsairProvider.VirtuosoCharging(B(0x01, 0x01, 0x02, 0x00, 0x03)) is null && CorsairProvider.VirtuosoCharging(B(0x01, 0x01, 0x02, 0x05, 0x01)) is null
+            && CorsairProvider.VirtuosoCharging(null) is null
+            && All([CorsairProvider.ParseVoid(B(0x64, 0, 55, 0, 0x01)), CorsairProvider.ParseVoid(B(0x64, 0, 55, 0, 0x02)), CorsairProvider.ParseVoid(B(0x64, 0, 55, 0, 0x05)),
+                CorsairProvider.ParseVoid(B(0x64, 0, 100, 0, 0x04)), CorsairProvider.ParseVoid(B(0x64, 0, 60, 0, 0x04)),
+                CorsairProvider.ParseBragi(B(0x09, 0x02, 0x00, 0x4D, 0x03), 2, 3), CorsairProvider.ParseV2(B(0x02, 0x09, 0x02, 0x00, 0x62, 0x02))]) == "off off charging full charging ? ?");
+        byte[] Reply(int length, params (int At, byte Value)[] bytes) { var r = new byte[length]; foreach (var (at, value) in bytes) r[at] = value; return r; }
+        Check("chinese brands: the charging byte is used where the reply has one",
+            All(new byte[] { 0, 1 }.SelectMany(c => new[]
+            {
+                ChineseBrandsProvider.ParseAjazz(Reply(63, (0, 0x30), (7, 58), (8, c))), ChineseBrandsProvider.ParseKsnake(Reply(64, (8, 66), (9, c))),
+                ChineseBrandsProvider.ParseLamzu(Reply(64, (0, 0xA1), (5, 0x83), (6, c), (7, 45))), ChineseBrandsProvider.ParseGwolvesXvi(Reply(64, (0, 0xA1), (2, 0x8F), (4, c), (5, 73))),
+                ChineseBrandsProvider.ParseRealtek8k(Reply(63, (0, 0x06), (19, (byte)(55 | c << 7)))),
+            })) == "off off off off off charging charging charging charging charging"
+            && All([ChineseBrandsProvider.ParseRapoo(rp), ChineseBrandsProvider.ParseBytech(Reply(63, (3, 0x02), (5, 50)), wired: true), gh.Mouse]) == "? ? ?");
+        Check("steelseries and aula: the Nova 5 tells full from use, the Arctis 7 does not say, the F75 gives a level only off the cable",
+            All([Nova5Read(100, 0x01), Nova5Read(99, 0x01), Nova5Read(100, 0x03), SteelSeriesProvider.Arctis7(B(0x06, 0x18, 80), 0x1260), AulaF75Provider.Decode(aulaBattery)]) == "full charging off ? off"
+            && Nova5Read(100, 0x03).SaysUnplugged && !BatteryReading.WithCharging(100, false).SaysUnplugged);
 
         // --- regra 4: porta unica de escrita (sem aparelho: caminho que nao existe) ---
         Check("porta: so o HidRequest.cs escreve no aparelho", WritersOutsideTheGate() is { Count: 0 });
@@ -1448,6 +1905,8 @@ internal static partial class SelfTest
             BatteryTray.Ui.AppInfo.RepositoryOrEmpty("github.com/owner/Ohm") == "github.com/owner/Ohm"
             && new[] { null, "", "https://github.com/owner/Ohm", "github.com/owner", "github.com/o/n/extra", "evil.com/o/n", "github.com/o/n?x=1", "github.com//n" }
                 .All(v => BatteryTray.Ui.AppInfo.RepositoryOrEmpty(v) == ""));
+        Check("0.x also finds pre-releases, 1.0 and later only stable versions",
+            BatteryTray.Ui.AppInfo.IsBetaVersion("0.3.0") && !BatteryTray.Ui.AppInfo.IsBetaVersion("1.0.0") && !BatteryTray.Ui.AppInfo.IsBetaVersion("10.0.1"));
         Check("portable guarda os dados em Data ao lado do exe, qualquer que seja o nome do arquivo",
             !BatteryTray.Ui.AppInfo.IsPortable
             && AppPaths.PortableDir(@"D:\Apps\Ohm-Portable\Ohm.exe") == @"D:\Apps\Ohm-Portable\Data"
@@ -1643,7 +2102,7 @@ internal static partial class SelfTest
     private static readonly string[] AllowedUpdater =
     {
         "UpdateManager(AppInfo.UpdateFeed)",
-        "UpdateManager(new Velopack.Sources.GithubSource(AppInfo.UpdateFeed, null, false))",
+        "UpdateManager(new Velopack.Sources.GithubSource(AppInfo.UpdateFeed, null, AppInfo.IsBeta))",
     };
 
     /// <summary>O UpdateFeed do Joule Teste como escrito no AppInfo.cs (o diag compila o canal main). Null = nao achado.</summary>
@@ -1657,6 +2116,20 @@ internal static partial class SelfTest
     }
 
     /// <summary>L.T cujo ingles nao leva os mesmos buracos {..} do portugues (um numero ou nome sumiria numa das linguas).</summary>
+    private sealed class TimedFakeProvider : IStandaloneProvider
+    {
+        public string Name => "TimedFake";
+        public int Calls;
+        public BatteryReading Next = BatteryReading.NoData("x");
+        public DeviceKind Kind;
+        public IEnumerable<DeviceEntry> Discover(IReadOnlyList<HidCollection> collections) { Calls++; return [Row(Next, kind: Kind)]; }
+        public static DeviceEntry Row(BatteryReading reading, bool connected = true, DeviceKind kind = default, int? cached = null) => new()
+        {
+            Key = "timed:1", DisplayName = "Timed", HardwareId = "1038:2232", ProviderName = "TimedFake", Reading = reading, IsConnected = connected, Kind = kind,
+            Cache = cached is null ? null : new CachedReading { Percent = cached, TimestampUtc = DateTime.UtcNow.AddHours(-1) },
+        };
+    }
+
     private sealed class ChargeFakeSource : IReportSource
     {
         private readonly Action<byte[]> _onReport;

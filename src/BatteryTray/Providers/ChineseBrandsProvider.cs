@@ -96,7 +96,7 @@ public sealed class ChineseBrandsProvider : IStandaloneProvider
         [(0x36A7, 0xA879)] = ("WLmouse Sword X", false, 0x02),
         [(0x36A7, 0xA880)] = ("WLmouse Beast Max", true, 0x02),
         [(0x36A7, 0xA881)] = ("WLmouse Beast Max", false, 0x02),
-        [(0x36A7, 0xA882)] = ("WLmouse (receptor 1K)", true, 0x02),
+        [(0x36A7, 0xA882)] = ("WLmouse (1K)", true, 0x02),
         [(0x36A7, 0xA883)] = ("WLmouse Beast X", true, 0x02),
         [(0x36A7, 0xA884)] = ("WLmouse Beast X", false, 0x02),
         [(0x36A7, 0xA885)] = ("WLmouse Beast Mini", true, 0x02),
@@ -145,9 +145,9 @@ public sealed class ChineseBrandsProvider : IStandaloneProvider
         [0xD087] = "Keychron G5 HE", [0xD08A] = "Keychron M6 HE 8K", [0xD08C] = "Keychron G10 HE", [0xD091] = "Keychron M8 HE",
         [0xD092] = "Keychron G9 HE 8K", [0xD09D] = "Keychron G6 HE 8K", [0xD0A2] = "Keychron G6 HE 8K", [0xD0A3] = "Keychron G3 HE",
         [0xD085] = "JamesDonkey RSR7 Ultra+",
-        [0xD024] = "CANDYSIGN Link (receptor)", [0xD026] = "Keychron Link-KM (receptor)", [0xD027] = "Keychron (receptor)",
-        [0xD028] = "Keychron Ultra-Link 8K (receptor)", [0xD029] = "Keychron Link-KM Type C (receptor)",
-        [0xD030] = "Keychron Link Type A (receptor)", [0xD031] = "Keychron Link Type C (receptor)", [0xD05A] = "Keychron TurboLink 8K (receptor)",
+        [0xD024] = "CANDYSIGN Link", [0xD026] = "Keychron Link-KM", [0xD027] = "Keychron",
+        [0xD028] = "Keychron Ultra-Link 8K", [0xD029] = "Keychron Link-KM Type C",
+        [0xD030] = "Keychron Link Type A", [0xD031] = "Keychron Link Type C", [0xD05A] = "Keychron TurboLink 8K",
     };
 
     public string Name => "Chinesas";
@@ -247,7 +247,7 @@ public sealed class ChineseBrandsProvider : IStandaloneProvider
     /// <summary>Resposta sem o report id: [0] = 30, [7] %, [8] carregando.</summary>
     internal static BatteryReading ParseAjazz(byte[] d) =>
         d[7] > 100 ? OutOfRange // regra 6: valor sem sentido nao vira 100%
-            : BatteryReading.Percentage(d[7], chargeText: d[8] != 0 ? L.T("carregando", "charging") : null);
+            : BatteryReading.WithCharging(d[7], d[8] != 0);
 
     internal static readonly BatteryReading OutOfRange = BatteryReading.NoData(L.T("o aparelho mandou um valor fora da faixa", "the device sent an out-of-range value"));
 
@@ -271,7 +271,7 @@ public sealed class ChineseBrandsProvider : IStandaloneProvider
 
     /// <summary>Resposta sem o report id: [8] %, [9] carregando.</summary>
     internal static BatteryReading? ParseKsnake(byte[] d) =>
-        d[8] > 100 ? null : BatteryReading.Percentage(d[8], chargeText: d[9] != 0 ? L.T("carregando", "charging") : null);
+        d[8] > 100 ? null : BatteryReading.WithCharging(d[8], d[9] != 0);
 
     // ---------------- Rapoo VT9 ----------------
 
@@ -326,7 +326,7 @@ public sealed class ChineseBrandsProvider : IStandaloneProvider
         foreach (int o in new[] { 0, 1 })
         {
             if (d.Length < o + 8 || d[o] != 0xA1 || d[o + 4] != 0x00 || d[o + 5] != 0x83 || d[o + 7] > 100) continue;
-            return BatteryReading.Percentage(d[o + 7], chargeText: d[o + 6] == 0x01 ? L.T("carregando", "charging") : null);
+            return BatteryReading.WithCharging(d[o + 7], d[o + 6] == 0x01);
         }
         return null;
     }
@@ -357,7 +357,7 @@ public sealed class ChineseBrandsProvider : IStandaloneProvider
     internal static BatteryReading? ParseGwolvesXvi(byte[] d)
     {
         if (d[0] != 0xA1 || d[2] != 0x8F || d[5] > 100) return null;
-        return BatteryReading.Percentage(d[5], chargeText: d[4] == 0x01 ? L.T("carregando", "charging") : null);
+        return BatteryReading.WithCharging(d[5], d[4] == 0x01);
     }
 
     // ---------------- GearHub-V5 (receptor 3151:402D) ----------------
@@ -380,7 +380,7 @@ public sealed class ChineseBrandsProvider : IStandaloneProvider
         var (mouse, keyboard) = ParseGearHub(reply[1..]);
         var list = new List<(string, bool, BatteryReading, DeviceKind)>();
         if (mouse is not null) list.Add((mouseName, false, mouse, DeviceKind.Mouse));
-        if (keyboard is not null) list.Add(("Teclado (receptor GearHub)", false, keyboard, DeviceKind.Keyboard));
+        if (keyboard is not null) list.Add(("Teclado (GearHub)", false, keyboard, DeviceKind.Keyboard));
         if (list.Count == 0) list.Add((mouseName, false, BatteryReading.Disconnected(L.T("o receptor diz que o mouse está desligado", "the receiver says the mouse is off")), DeviceKind.Mouse));
         return list;
     }
@@ -452,6 +452,6 @@ public sealed class ChineseBrandsProvider : IStandaloneProvider
     {
         int pct = d[19] & 0x7F;
         if (d[0] != 0x06 || pct > 100) return null;
-        return BatteryReading.Percentage(pct, chargeText: (d[19] & 0x80) != 0 ? L.T("carregando", "charging") : null);
+        return BatteryReading.WithCharging(pct, (d[19] & 0x80) != 0);
     }
 }

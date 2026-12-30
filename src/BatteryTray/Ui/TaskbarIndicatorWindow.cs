@@ -15,7 +15,8 @@ namespace BatteryTray.Ui;
 
 internal sealed class TaskbarIndicatorWindow : Window
 {
-    private readonly StackPanel _items = new() { Orientation = Orientation.Horizontal };
+    // Right edge fixed, like the window itself: a wider row grows to the left and never pushes the percentages aside.
+    private readonly StackPanel _items = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly DispatcherTimer _timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
     private IReadOnlyList<TaskbarDevice> _rows = [];
     private readonly List<Size> _sizes = new();
@@ -34,16 +35,18 @@ internal sealed class TaskbarIndicatorWindow : Window
     private Native.WinEventProc? _foregroundProc;   // kept alive for the native hook
     private readonly DispatcherTimer _settle = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(TaskbarRaisePolicy.SettleOffsetsMs[0]) };
     private readonly TaskbarRaisePolicy _raise = new();
+    private TaskbarStripGuard? _guard;
     private int _settleStep;
     private bool _inTransition, _fullscreenHidden;
     private bool? _lastFullscreen;
     private long _needFreshLayoutSince, _layoutStampTick;
     private IntPtr[] _shellHooks = [];
     private IntPtr _hookedShell;
+    private Process? _shellProcess;   // its end is the earliest sign that the taskbar is gone
     private Native.WinEventProc? _shellProc;
     // Event-driven scans: a foreground change (app opened/closed/switched) starts a short burst of scans, and a
     // pending side change is confirmed every ~200 ms. No scan runs faster than that and none runs when nothing happens.
-    private const int FirstScanDelayMs = 120, BurstGapMs = 150, ConfirmGapMs = 200, BurstScans = 3, MaxConfirmScans = 6, ProbeFrames = 8;
+    private const int FirstScanDelayMs = 120, BurstGapMs = 150, ConfirmGapMs = 200, BurstScans = 3, MaxConfirmScans = 6, ProbeFrames = 8, WatchMs = 15_000, WatchGapMs = 250;
     private readonly DispatcherTimer _scanSoon = new(DispatcherPriority.Normal);
     private int _burstScans, _confirmScans, _framesLeft;
     private bool _framesHooked;
@@ -52,9 +55,15 @@ internal sealed class TaskbarIndicatorWindow : Window
     private int? _lastCloak;
     private bool _scanning, _closed;
     private readonly TaskbarPlacementState _state = new();
+    private readonly TaskbarFit _fit = new();
+    private IReadOnlyList<TaskbarFitLevel> _levels = [new(0, false, [])];
+    private TaskbarFitLevel? _drawnLevel, _placedLevel;
+    private bool _refit;   // other devices or options: choose the width at once
     private bool _nativeVisibilityLost, _shellUnavailable;
     private int _width, _height, _failures, _failedTotal, _scans, _recoverScans;
     private long _recoverUntil;       // after a display change: no back-off, quick looks, until the first settled placement
+    private long _watchUntil;         // after an Explorer restart: the tray icons come back one by one, so look more often
+    private long _leftNotBefore;      // right after that restart the tray is still moving: no short stop beside Start
     private bool _requireSettled;
     private string? _preference;
     private string _lastDecisionKey = "", _freshReason = "first valid layout";
@@ -73,6 +82,7 @@ internal sealed class TaskbarIndicatorWindow : Window
         SourceInitialized += (_, _) =>
         {
             Native.MakeToolWindow(this, noActivate: true);
+            Native.KeepFromMinimizing(this, () => Place(cause: "restored"));
             _hwnd = new WindowInteropHelper(this).Handle;
             HwndSource.FromHwnd(_hwnd)?.AddHook(WindowMessages);
             int result = Native.ExcludeTaskbarWindowFromPeek(_hwnd);
@@ -96,8 +106,11 @@ internal sealed class TaskbarIndicatorWindow : Window
             _settle.Stop();
             _scanSoon.Stop();
             StopFrameProbe();
+            _guard?.Dispose();
+            _guard = null;
             foreach (var hook in _shellHooks) Native.Unhook(hook);
             _shellHooks = [];
+            _shellProcess?.Dispose();
             Native.Unhook(_foregroundHook);
             _foregroundHook = IntPtr.Zero;
             _lifetime.Cancel();
@@ -120,6 +133,7 @@ internal sealed class TaskbarIndicatorWindow : Window
                 line.ToolTip = $"{rows[i].Name} · {value}";
             }
             _rows = rows;
+            MeasureLevels();   // another device may have the lowest battery now
         }
         else
         {
@@ -136,12 +150,15 @@ internal sealed class TaskbarIndicatorWindow : Window
                 line.Opacity = row.Inactive ? 0.65 : 1;
                 if (options.ShowDeviceIcons)
                 {
-                    var glyph = new System.Windows.Shapes.Path
+                    line.Children.Add(Glyph(Icons.For(row.Kind), options.IconSize));
+                    // Next to the device icon, never instead of it: a bolt alone does not say which device is charging.
+                    if (row.Charging && options.ShowChargingIcon) line.Children.Add(Glyph(Icons.Bolt, Math.Ceiling(options.IconSize * 0.75)));
+
+                    Viewbox Glyph(Geometry shape, double size) => new()
                     {
-                        Data = row.Charging && options.ShowChargingIcon ? Icons.Bolt : Icons.For(row.Kind),
-                        Fill = ink, Width = 20, Height = 20,
+                        Width = size, Height = size, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
+                        Child = new System.Windows.Shapes.Path { Data = shape, Fill = ink, Width = 20, Height = 20 },
                     };
-                    line.Children.Add(new Viewbox { Width = options.IconSize, Height = options.IconSize, Margin = new Thickness(0, 0, 4, 0), Child = glyph });
                 }
                 string value = FormatPercent(row);
                 var label = new TextBlock { Text = L.Code == "tr" ? "%100" : "100%", Foreground = ink, FontSize = options.TextSize,
@@ -163,12 +180,44 @@ internal sealed class TaskbarIndicatorWindow : Window
                 empty.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 _sizes.Add(empty.DesiredSize);
             }
+            _refit = true;
+            MeasureLevels();
         }
         if (!_timer.IsEnabled)
         {
             _timer.Start();
             InstallForegroundHook();
             Scan();
+        }
+        // New content, new width: resize in the same step. Left to the 2 s look, plugging in the headset drew the bolt first
+        // and widened the window 2 s later, so the percentage jumped to the right and back (2026-12-26).
+        else if (IsVisible && (_refit || !ReferenceEquals(_drawnLevel, _placedLevel))) Place(cause: "content");
+    }
+
+    private double Spacing(bool tight) => tight ? Math.Min(_options!.Spacing, TaskbarFit.TightSpacing) : _options!.Spacing;
+
+    private void MeasureLevels()
+    {
+        _levels = _rows.Count == 0
+            ? [new(_sizes[0].Width, false, [])]
+            : TaskbarFit.Levels(_rows.Select((_, i) => (_sizes[i].Width - (i == 0 ? 0 : Spacing(false)),
+                ((StackPanel)_items.Children[i]).Children.OfType<Viewbox>().Count())).ToArray(), _rows.Select(row => row.Percent).ToArray(), Spacing(false));
+        DrawLevel();
+    }
+
+    /// <summary>Shows the devices of the current level with its spacing.</summary>
+    private void DrawLevel()
+    {
+        var level = _levels[Math.Min(_fit.Level, _levels.Count - 1)];
+        if (ReferenceEquals(level, _drawnLevel)) return;
+        _drawnLevel = level;
+        for (int i = 0; i < _rows.Count; i++)
+        {
+            var line = (StackPanel)_items.Children[i];
+            line.Visibility = level.Shown.Contains(i) ? Visibility.Visible : Visibility.Collapsed;
+            line.Margin = new Thickness(i == level.Shown[0] ? 0 : Spacing(level.Tight), 0, 0, 0);
+            foreach (var icon in line.Children.OfType<Viewbox>())
+                icon.Margin = new Thickness(0, 0, level.Tight ? TaskbarFit.TightIconGap : TaskbarFit.IconGap, 0);
         }
     }
 
@@ -186,6 +235,7 @@ internal sealed class TaskbarIndicatorWindow : Window
         long started = Environment.TickCount64;
         TaskbarScanResult? scan = null;
         string? failure = null;
+        bool interrupted = false;
         try
         {
             scan = await ReadLayoutAsync(geometry, _lifetime.Token);
@@ -193,7 +243,7 @@ internal sealed class TaskbarIndicatorWindow : Window
             if (scan is null) failure = "the scan returned nothing (helper busy or unreadable output)";
             else if (!scan.IsValid) { failure = scan.Failure ?? "the scan found no usable taskbar layout"; scan = null; }
             else if (ReadBar() != geometry) { failure = "the taskbar geometry changed during the scan"; scan = null; }
-            else if (Native.IsTaskbarShellTransition(Native.ForegroundIdentity().Class)) { failure = "a shell transition was running during the scan"; scan = null; }
+            else if (Native.IsTaskbarShellTransition(Native.ForegroundIdentity().Class)) { failure = "a shell transition was running during the scan"; scan = null; interrupted = true; }
         }
         catch (Exception ex)
         {
@@ -224,12 +274,26 @@ internal sealed class TaskbarIndicatorWindow : Window
 
         // A failed scan proves nothing: it neither confirms nor cancels a pending move.
         _failedTotal++;
-        if (!_state.Placed && Environment.TickCount64 < _recoverUntil)
+        if (!_state.Placed && Environment.TickCount64 < _recoverUntil || Environment.TickCount64 < _watchUntil)
         {
             // Explorer is rebuilding the taskbar after a display change: failures are expected, so no back-off.
             _nextScan = 0;
             RequestScanSoon(250);
             LogHealth("layout scan failed", $"{failure}; display change recovery, retrying in 250 ms,", critical: true);
+            return;
+        }
+        if (_needFreshLayoutSince != 0 && Environment.TickCount64 - _needFreshLayoutSince <= StripShowGate.MaxWaitMs)
+        {
+            // Fullscreen just ended and the taskbar is still coming back: look again shortly, no back-off yet.
+            _nextScan = 0;
+            RequestScanSoon(150);
+            LogHealth("layout scan failed", $"{failure}; fullscreen just ended, retrying in 150 ms,", critical: true);
+            return;
+        }
+        if (interrupted)
+        {
+            // Alt+Tab or Task View opened meanwhile. Explorer is fine, so no back-off: its end is a foreground change, which scans again.
+            LogHealth("layout scan failed", $"{failure}; looking again when it ends,", critical: true);
             return;
         }
         // Otherwise only slow the next attempt down so a stuck Explorer is not hammered.
@@ -238,13 +302,13 @@ internal sealed class TaskbarIndicatorWindow : Window
         LogHealth("layout scan failed", $"{failure}; attempt {_failures}, next try in {(_nextScan - Environment.TickCount64) / 1000} s,", critical: true);
     }
 
+    private static string Stamp() => DateTime.Now.ToString("HH:mm:ss.fff");
+
     /// <summary>
     /// The only place that decides where the window is and whether it is visible.
     /// <paramref name="verified"/> is true only right after a fresh successful scan;
     /// that is the only input that can move the strip to another side.
     /// </summary>
-    private static string Stamp() => DateTime.Now.ToString("HH:mm:ss.fff");
-
     /// <param name="cause">Who asked (scan-tick, scan-result, foreground, taskbar-event, display-change, panel, frame, settle); only used in diagnostics.</param>
     private void Place(bool verified = false, string cause = "scan-tick")
     {
@@ -286,12 +350,29 @@ internal sealed class TaskbarIndicatorWindow : Window
         {
             _fullscreenHidden = false;
             _needFreshLayoutSince = Environment.TickCount64;   // the tray may have changed meanwhile: show only after one fresh layout
+            // A back-off from before would block that layout, and the strip came back after 2-3 s (seen 2026-12-22, quick Alt+Tab).
+            _nextScan = 0;
+            _failures = 0;
+            RequestScanSoon(30);
             if (DiagOn) Log.Write($"Taskbar t={Stamp()} fullscreen ended ({cause}); waiting for a fresh layout before showing (at most {StripShowGate.MaxWaitMs} ms).");
         }
         if (bar is not { } current)
         {
-            if (!_shellUnavailable) Log.Write("Taskbar shell temporarily unavailable; keeping the window state.");
+            // Only a taskbar window that no longer exists counts as gone (Explorer closed or restarting). The strip then
+            // stood alone on the wallpaper for 2 s (seen 2026-12-29). Hidden or cloaked for a moment: leave it alone.
+            bool gone = FindWindow("Shell_TrayWnd", null) == IntPtr.Zero;
+            if (!_shellUnavailable)
+            {
+                Log.Write($"Taskbar shell temporarily unavailable; {(gone ? "it is gone" : "keeping the window state")}.");
+                _recoverUntil = Environment.TickCount64 + 10_000;
+            }
             _shellUnavailable = true;
+            if (gone) HideWithReason("the taskbar is gone");
+            if (Environment.TickCount64 < _recoverUntil && !_scanSoon.IsEnabled)
+            {
+                _nextScan = 0;
+                RequestScanSoon(150);   // notice its return before the next 2 s look
+            }
             return;
         }
         if (_shellUnavailable)
@@ -318,6 +399,12 @@ internal sealed class TaskbarIndicatorWindow : Window
                 _recoverScans = 0;
                 _requireSettled = true;
                 RequestScanSoon(100);   // do not wait for the 2 s timer or an old back-off
+                if (stale.Shell != current.Item1)
+                {
+                    _watchUntil = Environment.TickCount64 + WatchMs;
+                    _leftNotBefore = Environment.TickCount64 + 5000;
+                    HideWithReason("Explorer restarted; waiting for the new taskbar");
+                }
             }
             _state.Invalidate(_requireSettled);
             _freshReason = "taskbar geometry changed";
@@ -335,6 +422,8 @@ internal sealed class TaskbarIndicatorWindow : Window
             Close();
             return;
         }
+        if (IsVisible && Native.RestoreIfMinimized(hwnd)) Log.Write($"Taskbar strip was still minimized; restored ({cause}).");
+        EnsureGuard(hwnd, layout.Shell);
         if (health.CloakResult != 0)
         {
             LogHealth("cloak query", $"HRESULT=0x{health.CloakResult:X8}; hwnd={hwnd}, foreground={foreground}.", critical: true);
@@ -360,14 +449,25 @@ internal sealed class TaskbarIndicatorWindow : Window
         }
 
         var dpi = VisualTreeHelper.GetDpi(this);
-        int width = (int)Math.Ceiling(_sizes.Sum(size => size.Width) * dpi.DpiScaleX);
         int height = (int)Math.Ceiling(_sizes.Max(size => size.Height) * dpi.DpiScaleY);
         int gap = (int)Math.Ceiling(4 * dpi.DpiScaleX);
         string preference = _options?.Placement ?? "auto";
+        int fitBefore = _fit.Level;
+        if (verified || _refit || !_state.Placed)
+        {
+            int available = TaskbarPlacement.WidestFree(layout.Bar, layout.Anchor, layout.Occupied, height, gap);
+            _fit.Observe(available, _levels.Select(level => (int)Math.Ceiling(level.Width * dpi.DpiScaleX)).ToArray(), 2 * gap, _refit || !_state.Placed);
+            if (_fit.Level != fitBefore)
+                Log.Write($"Taskbar strip width: level {fitBefore} → {_fit.Level} of {_levels.Count - 1}, {_levels[_fit.Level].Shown.Count} of {_rows.Count} devices; {available} px is the widest free space.");
+        }
+        _refit = false;
+        DrawLevel();
+        _placedLevel = _drawnLevel;
+        int width = (int)Math.Ceiling(_levels[Math.Min(_fit.Level, _levels.Count - 1)].Width * dpi.DpiScaleX);
         if (width != _width || height != _height || preference != _preference)
         {
             // New content or preference: an event, not a flicker. Decide afresh.
-            _state.Invalidate();
+            _state.Invalidate(_requireSettled);
             if (_width != 0) _freshReason = "strip size or placement preference changed";
             _width = width;
             _height = height;
@@ -390,6 +490,11 @@ internal sealed class TaskbarIndicatorWindow : Window
             HideWithReason(hideReason);
             return;
         }
+        if (!IsVisible && side == TaskbarSide.Left && preference == "auto" && Environment.TickCount64 < _leftNotBefore)
+        {
+            _state.Invalidate();   // the next look decides afresh
+            return;
+        }
         // While a move is only pending, the strip keeps its last verified position.
         RectPx target = (side == TaskbarSide.Right ? room.Right : room.Left) ??
             (IsVisible ? RectPx.FromLTRB(_bounds.Left, _bounds.Top, _bounds.Right, _bounds.Bottom) : RectPx.Empty);
@@ -400,7 +505,8 @@ internal sealed class TaskbarIndicatorWindow : Window
         {
             if (StripShowGate.MustWaitForLayout(_needFreshLayoutSince, _layoutStampTick, Environment.TickCount64))
             {
-                RequestScanSoon(30);
+                // Asked again on every frame while waiting: restarting the timer each time would only postpone the scan.
+                if (!_scanSoon.IsEnabled || _scanSoon.Interval.TotalMilliseconds > 30) RequestScanSoon(30);
                 return;
             }
             _needFreshLayoutSince = 0;
@@ -432,21 +538,25 @@ internal sealed class TaskbarIndicatorWindow : Window
         {
             long now = Environment.TickCount64;
             bool byEvent = TaskbarRaisePolicy.IsEventDriven(now, Math.Max(_foregroundTick, _interactionTick));
-            raise = _raise.TryRaise(now, byEvent, out bool contention);
+            bool contention = false;
+            raise = _raise.IsDragging(now, Native.TrayIconHeld()) ? _raise.TryRaiseInDrag() : _raise.TryRaise(now, byEvent, out contention);
             if (contention)
                 LogHealth("z-order contention", byEvent
                     ? "60 raises tied to foreground/panel events in 10 s; pausing event-driven raises for 1 s."
                     : "the taskbar was put back above the strip 10 times in 10 s without any foreground change; pausing those raises for 4 s.", critical: true);
         }
-        bool moved = _bounds != bounds || Native.WindowRect(this) != bounds || !health.Visible;
+        var actual = Native.WindowRect(this);
+        bool moved = _bounds != bounds || actual != bounds || !health.Visible;
         if (moved || raise)
         {
             string reason = !health.Visible ? "native window hidden" : _bounds != bounds ? "bounds changed" :
                 moved ? "window rect differs from target" : "taskbar was above the strip";
             long since = _foregroundTick == 0 ? -1 : Environment.TickCount64 - _foregroundTick;
             int error = moved ? Native.PlaceTaskbarWindow(hwnd, bounds, reveal: !health.Visible, raise: raise) : Native.RaiseTaskbarWindow(hwnd);
+            // Seen 252 times on 2026-12-25 without a known cause: where the window really was, and whether the correction held.
+            string really = moved && _bounds == bounds && actual != bounds ? $" found at {actual}, after the call {Native.WindowRect(this)};" : "";
             LogHealth(error == 0 ? "placement" : "position failure",
-                $"reason={reason}; {_bounds} → {bounds}; side={side}, hwnd={hwnd}, shell={layout.Shell}, foreground={foreground}, WPF={IsVisible}, native={health.Visible}, cloak={health.Cloak}, dwm=0x{health.CloakResult:X8}, behindShell={health.BehindShell}, raised={raise}, setWindowPos={(moved ? "move" : "z-order only")}, msSinceForegroundChange={since}, error={error}, dpi={dpi.PixelsPerInchX:0}.",
+                $"reason={reason};{really} {_bounds} → {bounds}; side={side}, hwnd={hwnd}, shell={layout.Shell}, foreground={foreground}, WPF={IsVisible}, native={health.Visible}, cloak={health.Cloak}, dwm=0x{health.CloakResult:X8}, behindShell={health.BehindShell}, raised={raise}, setWindowPos={(moved ? "move" : "z-order only")}, msSinceForegroundChange={since}, error={error}, dpi={dpi.PixelsPerInchX:0}.",
                 critical: error != 0, everyCall: error == 0);
             if (error != 0) return;
             _nativeVisibilityLost = false;
@@ -456,11 +566,6 @@ internal sealed class TaskbarIndicatorWindow : Window
 
     private bool DiagOn => _options?.PlacementDiagnostics == true;
 
-    /// <summary>
-    /// Explorer puts the taskbar back on top of the topmost band when the foreground window changes, which hides the strip.
-    /// So a foreground change (documented WinEvent, no injection) schedules a few short probes instead of waiting for the
-    /// 2 s scan timer. A probe only acts when the strip really is behind the taskbar; otherwise it does nothing.
-    /// </summary>
     /// <summary>Diagnostics only: tells DWM cloak, taskbar-above-strip and foreground-window-above-strip apart.</summary>
     private string StripState(IntPtr foregroundWindow)
     {
@@ -481,6 +586,11 @@ internal sealed class TaskbarIndicatorWindow : Window
         return "";
     }
 
+    /// <summary>
+    /// Explorer puts the taskbar back on top of the topmost band when the foreground window changes, which hides the strip.
+    /// So a foreground change (documented WinEvent, no injection) schedules a few short probes instead of waiting for the
+    /// 2 s scan timer. A probe only acts when the strip really is behind the taskbar; otherwise it does nothing.
+    /// </summary>
     private void InstallForegroundHook()
     {
         if (_foregroundHook != IntPtr.Zero) return;
@@ -534,10 +644,36 @@ internal sealed class TaskbarIndicatorWindow : Window
         var health = Native.TaskbarWindowHealth(_hwnd, layout.Shell);
         if (!health.Valid || !health.Visible || health.CloakResult != 0 || health.Cloak != 0 || !health.BehindShell) return;
         if (Native.TaskbarPreviewOverlaps(_hwnd, _bounds)) return;
-        if (!_raise.TryRaise(Environment.TickCount64, true, out _)) return;   // we are inside a foreground event
+        long now = Environment.TickCount64;
+        if (!(_raise.IsDragging(now, Native.TrayIconHeld()) ? _raise.TryRaiseInDrag() : _raise.TryRaise(now, true, out _))) return;   // we are inside a foreground event
         int error = Native.RaiseTaskbarWindow(_hwnd);
         if (DiagOn)
             LogHealth("fast raise", $"taskbar was above the strip at the foreground event; setWindowPos=z-order only, error={error}, foreground class={foreground.Class}.", everyCall: true);
+    }
+
+    /// <summary>The window in front started or stopped covering the monitor: hide or come back now instead of at the next 2 s look.</summary>
+    private void OnFullscreenChanged()
+    {
+        if (_closed) return;
+        try
+        {
+            Place(cause: "window-resize");
+            StartFrameProbe();   // the taskbar itself comes back a few frames later
+        }
+        catch (Exception ex) { LogHealth("fullscreen event", $"{ex.GetType().Name}: {ex.Message}", critical: true); }
+    }
+
+    private void EnsureGuard(IntPtr hwnd, IntPtr shell)
+    {
+        if (shell == IntPtr.Zero) return;   // simulated layout in tests
+        if (_guard?.Shell != shell)
+        {
+            _guard?.Dispose();   // Explorer restarted: new taskbar window
+            _guard = new TaskbarStripGuard(hwnd, shell, _raise,
+                fullscreenChanged: () => Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(OnFullscreenChanged)));
+        }
+        _guard.HideInFullscreen = _options?.HideInFullscreen == true;
+        _guard.Diagnostics = DiagOn;
     }
 
     /// <summary>
@@ -552,6 +688,18 @@ internal sealed class TaskbarIndicatorWindow : Window
         _shellProc = OnTaskbarVisibility;
         _shellHooks = Native.HookWindowVisibility(shell, _shellProc);
         _hookedShell = shell;
+        _shellProcess?.Dispose();
+        _shellProcess = null;
+        try
+        {
+            _shellProcess = Process.GetProcessById(Native.ProcessOf(shell));
+            _shellProcess.Exited += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() => Place(cause: "explorer-exit")));
+            _shellProcess.EnableRaisingEvents = true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            LogHealth("explorer watch", $"{ex.GetType().Name}; the 2 s look notices a restart.", critical: true);
+        }
     }
 
     private void OnTaskbarVisibility(IntPtr hook, uint eventId, IntPtr hwnd, int objectId, int childId, uint thread, uint time)
@@ -599,6 +747,7 @@ internal sealed class TaskbarIndicatorWindow : Window
     {
         if (_closed) return;
         _interactionTick = Environment.TickCount64;   // raises in the next 1.5 s belong to this panel event
+        _guard?.NoteInteraction();
         Place(cause: "panel");
         StartFrameProbe();
     }
@@ -608,13 +757,14 @@ internal sealed class TaskbarIndicatorWindow : Window
     {
         int gap;
         if (_burstScans > 0) { _burstScans--; gap = BurstGapMs; }
-        else if (_state.Pending && _confirmScans < MaxConfirmScans) { _confirmScans++; gap = ConfirmGapMs; }
+        else if ((_state.Pending || _fit.Pending) && _confirmScans < MaxConfirmScans) { _confirmScans++; gap = ConfirmGapMs; }
         else if (!_state.Placed && Environment.TickCount64 < _recoverUntil && _recoverScans < 40) { _recoverScans++; gap = BurstGapMs; }
         else
         {
-            if (!_state.Pending) _confirmScans = 0;
+            if (!_state.Pending && !_fit.Pending) _confirmScans = 0;
             if (_state.Placed) _requireSettled = false;
-            return;
+            if (Environment.TickCount64 >= _watchUntil) return;
+            gap = WatchGapMs;
         }
         _scanSoon.Stop();
         _scanSoon.Interval = TimeSpan.FromMilliseconds(gap);
@@ -786,6 +936,38 @@ internal sealed class TaskbarIndicatorWindow : Window
         Console.WriteLine(ReadLayout((new IntPtr(shell), new RectPx(x, y, width, height))).ToJson());
     }
 
+    private static (IntPtr Shell, AutomationElement Element)? _taskbarElement; // used by one scan at a time (_layoutWorker)
+
+    /// <summary>
+    /// The buttons and fields on the taskbar, read fresh every time, but without live elements and through one kept element
+    /// for the taskbar itself. With live ones and a new FromHandle per scan, every scan left 20 to 29 KB behind in Explorer
+    /// and about 5 KB here (measured 2026-12-24): both grew for as long as the strip was on.
+    /// </summary>
+    private static AutomationElementCollection TaskbarControls(IntPtr shell)
+    {
+        // Outside the cache request: an element that is not live cannot be searched.
+        if (_taskbarElement is not { } taskbar || taskbar.Shell != shell)
+            _taskbarElement = taskbar = (shell, AutomationElement.FromHandle(shell));
+        var condition = new OrCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+        var cache = new CacheRequest { AutomationElementMode = AutomationElementMode.None };
+        cache.Add(AutomationElement.BoundingRectangleProperty);
+        cache.Add(AutomationElement.IsOffscreenProperty);
+        cache.Add(AutomationElement.AutomationIdProperty);
+        try
+        {
+            using (cache.Activate()) return taskbar.Element.FindAll(TreeScope.Descendants, condition);
+        }
+        catch
+        {
+            _taskbarElement = null; // ask Windows for the taskbar again next time
+            throw;
+        }
+    }
+
     private static TaskbarScanResult ReadLayout((IntPtr Shell, RectPx Bar) geometry)
     {
         var (shell, bar) = geometry;
@@ -804,18 +986,7 @@ internal sealed class TaskbarIndicatorWindow : Window
             }
             else trayNote = $"TrayNotifyWnd rejected ({trayBounds})";
         }
-        var condition = new OrCondition(
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
-        var cache = new CacheRequest();
-        cache.Add(AutomationElement.BoundingRectangleProperty);
-        cache.Add(AutomationElement.IsOffscreenProperty);
-        cache.Add(AutomationElement.AutomationIdProperty);
-        AutomationElementCollection controls;
-        using (cache.Activate())
-            controls = AutomationElement.FromHandle(shell).FindAll(TreeScope.Descendants, condition);
+        var controls = TaskbarControls(shell);
         int visibleControls = 0;
         foreach (AutomationElement control in controls)
         {
@@ -836,7 +1007,10 @@ internal sealed class TaskbarIndicatorWindow : Window
         }
         // Two different failures, reported separately: nothing visible at all, or no tray anchor.
         if (visibleControls == 0)
+        {
+            _taskbarElement = null; // ask Windows for the taskbar again next time
             return TaskbarScanResult.Failed($"Explorer reported no visible taskbar controls ({controls.Count} found, {trayNote})");
+        }
         bool useChevron = chevronLeft is int caret && (trayLeft is null || caret <= trayLeft + 24);
         int? anchor = useChevron ? chevronLeft : trayLeft;
         if (anchor is not int x)

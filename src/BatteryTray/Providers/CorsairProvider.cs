@@ -11,7 +11,7 @@ namespace BatteryTray.Providers;
 /// nada que mude configuracao.
 ///
 /// O protocolo novo da Corsair ("Bragi") pergunta uma propriedade: 0x0F e' a
-/// bateria em decimos de % (0..1000), 0x10 o estado de carga (1 = carregando).
+/// bateria em decimos de % (0..1000), 0x10 o estado de carga (1 = carregando, 2 = descarregando).
 /// Resposta: [origem] [eco do comando] [status, 0 = ok] [valor little-endian].
 /// Cada familia embala isso de um jeito:
 ///   Slipstream  -> 00 &lt;endpoint&gt; 02 0F        (resposta sem report id)
@@ -192,12 +192,12 @@ public sealed class CorsairProvider : IStandaloneProvider
     }
 
     /// <summary>Resposta Bragi: status ok e valor 1..1000 (decimos de %). Null = sem aparelho.</summary>
-    internal static BatteryReading? ParseBragi(byte[] d, int statusAt, int valueAt, bool charging = false)
+    internal static BatteryReading? ParseBragi(byte[] d, int statusAt, int valueAt, bool? charging = null)
     {
         if (d[statusAt] != 0x00) return null;
         int tenths = d[valueAt] | (d[valueAt + 1] << 8);
         if (tenths is 0 or > 1000) return null;
-        return BatteryReading.Percentage(tenths / 10, chargeText: charging ? L.T("carregando", "charging") : null);
+        return BatteryReading.WithCharging(tenths / 10, charging);
     }
 
     // ---------------- receptores V2 ----------------
@@ -248,13 +248,15 @@ public sealed class CorsairProvider : IStandaloneProvider
         {
             var battery = Send(to, PropBattery);
             if (battery is null || battery[3] != 0x00) continue;
-            var charge = Send(to, PropCharge);
-            bool charging = charge is not null && charge[3] == 0x00 && charge[4] == 0x01;
-            var reading = ParseBragi(battery, statusAt: 3, valueAt: 4, charging);
+            var reading = ParseBragi(battery, statusAt: 3, valueAt: 4, VirtuosoCharging(Send(to, PropCharge)));
             if (reading is not null) return reading;
         }
         return BatteryReading.NoData(L.T("fone desligado ou longe do receptor; ligue e atualize", "headset off or far from the receiver; turn it on and refresh"));
     }
+
+    /// <summary>Resposta da propriedade 10: status em [3], valor em [4] (1 carregando, 2 descarregando). Outro valor ou sem resposta: nao se sabe.</summary>
+    internal static bool? VirtuosoCharging(byte[]? r) =>
+        r is null || r[3] != 0x00 ? null : r[4] switch { 0x01 => true, 0x02 => false, _ => null };
 
     // ---------------- Void antigos ----------------
 
@@ -270,14 +272,16 @@ public sealed class CorsairProvider : IStandaloneProvider
         return ParseVoid(r) ?? BatteryReading.NoData(L.T("fone desligado ou longe do receptor; ligue e atualize", "headset off or far from the receiver; turn it on and refresh"));
     }
 
-    /// <summary>[2] nivel (bit 7 = microfone levantado), [4] estado: 0 sem fone, 1/2 normal/baixa, 4/5 carregando.</summary>
+    /// <summary>
+    /// [2] nivel (bit 7 = microfone levantado), [4] estado: 0 sem fone, 1/2 normal/baixa, 5 carregando, 4 cheia no cabo
+    /// segundo o driver hid-corsair-void do Linux (o HeadsetControl diz so "carregando"; por isso "cheia" so com 100%).
+    /// </summary>
     internal static BatteryReading? ParseVoid(byte[] r)
     {
-        byte status = r[4];
+        int status = r[4], percent = r[2] & 0x7F;
         if (status is not (1 or 2 or 4 or 5)) return null;
-        if ((r[2] & 0x7F) > 100) return ChineseBrandsProvider.OutOfRange; // regra 6: valor sem sentido nao vira 100%
-        return BatteryReading.Percentage(r[2] & 0x7F, chargeText: status is 4 or 5 ? L.T("carregando", "charging") : null,
-            confirmedCharging: status is 4 or 5);
+        if (percent > 100) return ChineseBrandsProvider.OutOfRange; // regra 6: valor sem sentido nao vira 100%
+        return BatteryReading.WithPlugState(percent, status < 4 ? PlugState.Unplugged : status == 4 && percent == 100 ? PlugState.Full : PlugState.Charging);
     }
 
     private DeviceEntry Entry(string key, string name, ushort pid, DeviceKind kind, bool wired, BatteryReading reading) => new()

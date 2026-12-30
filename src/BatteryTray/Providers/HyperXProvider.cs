@@ -107,8 +107,8 @@ public sealed class HyperXProvider : IStandaloneProvider
         Origin = spec.Wired ? "Cabo" : "Dongle",
     };
 
-    private static BatteryReading Pct(int pct, bool charging) =>
-        BatteryReading.Percentage(pct, chargeText: charging ? L.T("carregando", "charging") : null);
+    /// <summary>Byte <paramref name="at"/> of the reply to the charging question: 1 = charging. No reply or a short one: not known.</summary>
+    private static bool? IsCharging(byte[]? reply, int at) => reply?.Length > at ? reply[at] == 0x01 : null;
 
     // --- leitores: cada um faz as suas perguntas e entrega aos parsers puros ---
 
@@ -121,7 +121,7 @@ public sealed class HyperXProvider : IStandaloneProvider
         return ParseCloudII(level, charge);
     }
 
-    internal static BatteryReading ParseCloudII(byte[] level, byte[]? charge) => Pct(level[7], charge is { Length: > 4 } c && c[4] == 1);
+    internal static BatteryReading ParseCloudII(byte[] level, byte[]? charge) => BatteryReading.WithCharging(level[7], IsCharging(charge, 4));
 
     internal static byte[] KingstonRequest(byte cmd) =>
         new byte[] { 0x06, 0x00, 0x02, 0x00, 0x9A, 0x00, 0x00, 0x68, 0x4A, 0x8E, 0x0A, 0x00, 0x00, 0x00, 0xBB, cmd, 0x00 };
@@ -144,7 +144,7 @@ public sealed class HyperXProvider : IStandaloneProvider
         if (conn is null || conn[3] == 0x01) return null;
         var charge = ask(new byte[] { 0x21, 0xBB, 0x0C }, Is);
         var level = ask(new byte[] { 0x21, 0xBB, 0x0B }, Is);
-        return level is null ? null : Pct(level[3], charge is { Length: > 3 } c && c[3] == 0x01);
+        return level is null ? null : BatteryReading.WithCharging(level[3], IsCharging(charge, 3));
     }
 
     private static BatteryReading? Alpha2Wireless(Func<byte[], Func<byte[], bool>, byte[]?> ask)
@@ -156,7 +156,7 @@ public sealed class HyperXProvider : IStandaloneProvider
     }
 
     internal static BatteryReading ParseAlpha2(byte[] r) =>
-        r[2] > 100 ? BatteryReading.NoData(L.T($"nível fora da faixa ({r[2]})", $"level out of range ({r[2]})")) : Pct(r[2], r[3] == 0x01);
+        r[2] > 100 ? BatteryReading.NoData(L.T($"nível fora da faixa ({r[2]})", $"level out of range ({r[2]})")) : BatteryReading.WithCharging(r[2], r[3] == 0x01);
 
     private static BatteryReading? CloudFlight(Func<byte[], Func<byte[], bool>, byte[]?> ask)
     {
@@ -169,7 +169,7 @@ public sealed class HyperXProvider : IStandaloneProvider
     {
         int mv = (r[3] << 8) | r[4];
         if (mv > 0x100B) return BatteryReading.Charging(L.T("carregando; o fone não informa o nível no carregador", "charging; the headset doesn’t report its level on the charger"));
-        return BatteryReading.Percentage(FlightPercent(mv), L.T("estimado pela tensão", "estimated from voltage"));
+        return BatteryReading.WithPlugState(FlightPercent(mv), PlugState.Unplugged, L.T("estimado pela tensão", "estimated from voltage"));
     }
 
     // ponytail: curva amostrada da estimativa do HeadsetControl para o Flight; se os
@@ -200,5 +200,5 @@ public sealed class HyperXProvider : IStandaloneProvider
     }
 
     internal static BatteryReading ParseDart(byte[] d) =>
-        d[4] > 100 ? BatteryReading.NoData(L.T($"nível fora da faixa ({d[4]})", $"level out of range ({d[4]})")) : Pct(d[4], d[5] == 0x01);
+        d[4] > 100 ? BatteryReading.NoData(L.T($"nível fora da faixa ({d[4]})", $"level out of range ({d[4]})")) : BatteryReading.WithCharging(d[4], d[5] == 0x01);
 }

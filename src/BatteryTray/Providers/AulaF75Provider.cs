@@ -127,7 +127,7 @@ public sealed class AulaF75Provider : IStandaloneProvider
             0x10 => BatteryReading.Charging(L.T(
                 "cabo conectado; o aparelho informa 100% não confiáveis enquanto está no cabo",
                 "cable connected; the device reports an unreliable 100% while wired")),
-            0x01 when report[5] is >= 1 and <= 100 => BatteryReading.Percentage(report[5]),
+            0x01 when report[5] is >= 1 and <= 100 => BatteryReading.WithPlugState(report[5], PlugState.Unplugged),
             0x01 => BatteryReading.NoData(L.T("nível de bateria fora da faixa", "battery level is out of range")),
             _ => BatteryReading.NoData(L.T("estado de energia desconhecido", "unknown power state")),
         };

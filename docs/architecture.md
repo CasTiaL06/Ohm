@@ -44,9 +44,14 @@ device to settle, reads only the device that arrived and runs at most once
 every 10 s.
 The low battery alert is evaluated at the end of a reading, not by a watchdog.
 
-Only what does not touch the device stays live:
+A timed read (`ReadingService.ReadKnown`, every 5 minutes by default) repeats
+only the battery question for devices already on the list. It never scans, and
+a device that does not answer is asked less often. The rules are in SECURITY.md.
 
-- **Passive listening** (Attack Shark, Rapoo): one HID handle, opened once,
+Besides that, only what does not touch the device stays live:
+
+- **Passive listening** (Attack Shark, Rapoo, and what the SteelSeries Arctis
+  Nova 5 announces by itself): one HID handle, opened once,
   receives the reports already travelling. A listener that dropped is not
   reopened outside an on-demand reading.
 - **Bluetooth**: every 60 seconds Ohm rereads the percentage Windows already
@@ -65,7 +70,8 @@ at a time, waits for the answer and caps a session at 48 questions. See
 ## Data, install and update
 
 - Data lives in `%LOCALAPPDATA%\Ohm\`: `settings.json`, `state.json`
-  (cache) and `joule.log`.
+  (cache), `battery-history.json` and `ohm.log`. A settings file that cannot be
+  read is kept as `settings.unreadable-<date>.json`.
 - Installer and updater are [Velopack](https://github.com/velopack/velopack).
   The app checks GitHub Releases on start and every hour.
 - A second instance does not start: it asks the running one to show the panel.

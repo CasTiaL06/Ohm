@@ -31,13 +31,15 @@ each protocol query once per reading (see [SECURITY.md](../SECURITY.md)).
 | ATK A9 Ultra V2 | `373B:11FE` 8K NANO receiver | asks | Battery percentage confirmed on hardware. A mouse asleep does not answer; move it and the next reading picks it up |
 | ATK 1K DONGLE-PAW (`373B:10F0`) | dongle | asks | One battery query per reading, independent of ATK HUB. The receiver may report charging with the cable unplugged |
 | ATK Mercury I / M1 (`373B:107C`) | dongle | asks | Receiver `0005`, headset `0007`. Three queries verify version, layout and percentage. Charging state pending |
+| SteelSeries Arctis Nova 5 | dongle `1038:2232` | asks, listens | One battery question per reading. In between the headset announces its percentage, the charging cable and on/off by itself |
+| VXE R1 PRO MAX | `3554:F58A` receiver | asks | Reports in steps of 5 %. It does not answer after about 10 s of rest; Ohm asks again when the pointer moves |
 
 ### Reading the checked ATK devices
 
 Queries follow Ohm's brand permissions, **Listen only** setting and global
 query limit. Allow the ATK brand when prompted. The providers run when Ohm
-starts, on **Refresh** and on the receiver's USB arrival. Reading a receiver
-that is already connected requires **Refresh**.
+starts, on **Refresh** and on the receiver's USB arrival. A device already on
+the list is also read by the automatic refresh.
 
 - The `373B:10F0` mouse uses collection `FF10/1`, a 65-byte input report and
   a 9-byte feature report. It sends `00 82 00 00 00 00 00 00 00` once and waits
@@ -68,7 +70,6 @@ showing Joule reading it on their own PC (November 2026).
 | Logitech mice on LIGHTSPEED (PRO X 2 and others) | LIGHTSPEED receiver |
 | Logitech MX Master 2S | Unifying receiver |
 | SteelSeries Arctis 1 Wireless and Arctis 7 | dongle |
-| VXE R1 Pro Max | `3554:F58A` receiver |
 | VGN IO Aurora and Aurora Pro 8K | `3554:FB08` and `3554:FB40` receivers |
 | AULA AU75 | `3554:FA09` receiver (same as the F75) |
 | Razer Basilisk V3 Pro 35K | dongle `1532:00CD` |
@@ -87,7 +88,7 @@ showing Joule reading it on their own PC (November 2026).
 |---|---|---|
 | Logitech | Devices on Unifying, Bolt, Lightspeed and Nano receivers; headsets G533, G535, G633, G635, G733, G933, G935, G PRO, PRO X | asks (HID++ 2.0) |
 | Razer | 71 mice on dongle and cable, 13 wireless keyboards, Nari headset | asks (feature report) |
-| SteelSeries | Arctis 1, 7, 7+, Nova 3P / 5 / 7 / Pro, GameBuds; Aerox 3 / 5 / 9, Prime, Rival 3, Rival 650 | asks |
+| SteelSeries | Arctis 1, 7, 7+, Nova 3P / 7 / Pro, GameBuds; Aerox 3 / 5 / 9, Prime, Rival 3, Rival 650 | asks |
 | HyperX | Cloud II Wireless, Cloud Alpha Wireless, Cloud Alpha 2 Wireless, Cloud Flight; Pulsefire Dart | asks |
 | Corsair | 22 mice and keyboards on the Slipstream dongle; Void, Void Wireless V2, HS80 Max, Virtuoso Max, Virtuoso XT / SE | asks (read only) |
 | Attack Shark | X6, X11, X11 SE, Delux M600 Pro on the same receiver as the R1 | listens |
@@ -102,6 +103,34 @@ showing Joule reading it on their own PC (November 2026).
 | Lingbao | M5 Pro (GearHub-V5 receiver; also the paired keyboard) | asks |
 | Bytech, Motospeed X6, Keychron mice | | asks |
 | Incott | receiver and cable | listens |
+
+## Charging state
+
+Time left ("about 15 h left") and the reminder to unplug need to know whether
+a device is charging. There are two ways:
+
+- **The device says it.** Logitech, Razer, HyperX, DualSense, DualShock 4;
+  SteelSeries Arctis 7+, Nova 3P / 3X, Nova 5, Nova 7, Nova Pro Wireless and
+  the wireless Aerox, Prime and Rival mice; Corsair Void and Virtuoso XT / SE;
+  mice on the Compx protocol (ATK, VXE, VGN, Pulsar, Dareu and others);
+  Attack Shark, AULA F75, AJAZZ NJ07 / NJ08, K-Snake / Noir, G-Wolves, Lamzu
+  and its family, Motospeed X6, Keychron, Incott.
+- **Ohm goes by the percentage.** Bluetooth devices; Corsair's Slipstream and
+  V2 receivers; SteelSeries Arctis 1, Arctis 7 and GameBuds; Rapoo; Razer
+  BlackShark V3 and Nari; ATK Mercury; Bytech; the GearHub-V5 receiver. A level
+  that clearly climbs counts as charging. A single jump does not, because the
+  battery may have been charged somewhere else. So the reminder can come a few
+  points late, and there are no "charging" or "charging stopped" notices.
+
+What does not work:
+
+- Xbox and other XInput controllers give only a coarse level: no time left and
+  no reminder.
+- Attack Shark R1 and its family, AULA F75 and HyperX Cloud Flight give no
+  percentage on the cable: time left, but no reminder. Some older Logitech
+  devices may do the same.
+- A Bluetooth headset that switches off while it charges cannot be seen
+  meanwhile.
 
 ## Known gaps
 

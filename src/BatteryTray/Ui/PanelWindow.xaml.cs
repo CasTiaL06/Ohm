@@ -201,126 +201,6 @@ public partial class PanelWindow : Window
         if (_settingsPage is not null) HotkeyStatus.Text = message ?? "";
     }
 
-    private readonly Dictionary<UIElement, Visibility> _unfilteredSettings = new();
-    private sealed record SettingsCategoryChoice(string Key, string Label);
-
-    private void InitializeSettingsCategories()
-    {
-        var categories = new List<SettingsCategoryChoice> { new("", L.T("All settings", "All settings")) };
-        if (SettingsScroller.Content is System.Windows.Controls.Panel body)
-            categories.AddRange(body.Children.OfType<System.Windows.Controls.TextBlock>()
-                .Where(header => header.Tag is string).Select(header => new SettingsCategoryChoice((string)header.Tag, header.Text)));
-        SettingsCategoryPicker.ItemsSource = categories;
-        SettingsCategoryPicker.SelectedIndex = 0;
-        SettingsCategoryPicker.SelectionChanged += (_, _) => FilterSettings();
-        ResetSettingsCategoryButton.Click += async (_, _) => await WithLocalDialog(() =>
-        {
-            if (SettingsCategoryPicker.SelectedItem is not SettingsCategoryChoice selected || !SettingsCategories.CanReset(selected.Key))
-                return Task.CompletedTask;
-            if (MessageBox.Show(this, L.T("Restore defaults for the selected category?", "Restore defaults for the selected category?"),
-                selected.Label, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
-                return Task.CompletedTask;
-            SettingsCategories.Reset(_settings, selected.Key);
-            _settings.Save();
-            ReleaseSettingsPage();
-            EnsureSettingsPage();
-            LoadSettings();
-            SettingsCategoryPicker.SelectedValue = selected.Key;
-            if (selected.Key == "appearance")
-            {
-                ApplyPanelDensity();
-                Theme.Apply(Theme.Parse(_settings.Appearance), _settings.GlassOpacity, _settings.GlassBlur, _settings.ColorMode);
-            }
-            SettingsChanged?.Invoke();
-            Render();
-            return Task.CompletedTask;
-        });
-    }
-
-    private bool _filteringSettings, _filterSettingsAgain;
-
-    /// <summary>
-    /// Category/search filtering. Setting a Visibility can run handlers that ask for another filtering while this one is
-    /// still enumerating (which threw and left the page half hidden): a nested request is queued and run after this one,
-    /// the saved list is enumerated from a copy, and any exception restores the whole page instead of leaving it filtered.
-    /// </summary>
-    private void FilterSettings()
-    {
-        if (_filteringSettings)
-        {
-            _filterSettingsAgain = true;
-            return;
-        }
-        _filteringSettings = true;
-        try
-        {
-            for (int pass = 0; pass < 3; pass++)
-            {
-                _filterSettingsAgain = false;
-                FilterSettingsOnce();
-                if (!_filterSettingsAgain) break;
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Error("FilterSettings", ex);
-            RestoreUnfilteredSettings();
-        }
-        finally { _filteringSettings = false; }
-    }
-
-    /// <summary>Gives back what the filter collapsed. An element someone else made visible meanwhile is left as it is.</summary>
-    private void RestoreUnfilteredSettings()
-    {
-        var saved = _unfilteredSettings.ToArray();
-        _unfilteredSettings.Clear();
-        foreach (var (element, visibility) in saved)
-            if (element.Visibility == Visibility.Collapsed) element.Visibility = visibility;
-    }
-
-    private void FilterSettingsOnce()
-    {
-        if (SettingsScroller.Content is not System.Windows.Controls.Panel body) return;
-        RestoreUnfilteredSettings();
-        string query = SettingsSearch.Text.Trim();
-        string category = SettingsCategoryPicker.SelectedValue as string ?? "";
-        SettingsSearchEmpty.Visibility = Visibility.Collapsed;
-        ResetSettingsCategoryButton.Visibility = SettingsCategories.CanReset(category) ? Visibility.Visible : Visibility.Collapsed;
-        if (query.Length == 0 && category.Length == 0) return;
-        var compare = System.Globalization.CultureInfo.GetCultureInfo(L.Code).CompareInfo;
-        bool Matches(string text) => compare.IndexOf(text, query,
-            System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
-        bool ContainsText(object? node) => node switch
-        {
-            null => false,
-            string text => Matches(text),
-            System.Windows.Controls.TextBlock text => Matches(text.Text),
-            DependencyObject element => System.Windows.LogicalTreeHelper.GetChildren(element).Cast<object>().Any(ContainsText),
-            _ => false,
-        };
-        var sections = new List<List<UIElement>>();
-        foreach (UIElement item in body.Children)
-        {
-            if (sections.Count == 0 || item is System.Windows.Controls.TextBlock { Tag: string })
-                sections.Add([]);
-            sections[^1].Add(item);
-        }
-        bool found = false;
-        foreach (var section in sections)
-        {
-            bool matches = (category.Length == 0 || section[0] is FrameworkElement header && Equals(header.Tag, category)) &&
-                (query.Length == 0 || section.Any(ContainsText));
-            found |= matches;
-            if (matches) continue;
-            foreach (var element in section)
-            {
-                _unfilteredSettings[element] = element.Visibility;
-                element.Visibility = Visibility.Collapsed;
-            }
-        }
-        if (!found) SettingsSearchEmpty.Visibility = Visibility.Visible;
-    }
-
     internal void RefreshMotion()
     {
         if (!IsVisible) return;
@@ -337,8 +217,8 @@ public partial class PanelWindow : Window
     private void ApplyPanelDensity()
     {
         FontSize = _settings.PanelFontSize;
-        Resources["Panel.CardGap"] = new Thickness(0, 0, 0, _settings.CompactPanel ? 4 : 6);
-        Resources["Panel.CardPadding"] = new Thickness(12, _settings.CompactPanel ? 7 : 12, 12, _settings.CompactPanel ? 7 : 12);
+        Resources["Panel.CardGap"] = new Thickness(0, 0, 0, _settings.CompactPanel ? 8 : 12);
+        Resources["Panel.BatteryHeight"] = _settings.CompactPanel ? 56d : 70d;
     }
 
     private System.Windows.Controls.Border? _scrim;
@@ -354,13 +234,13 @@ public partial class PanelWindow : Window
                 System.Windows.Controls.Panel.SetZIndex(_scrim, 1000);
                 Body.Children.Add(_scrim);
             }
-            Motion.Run(_scrim, OpacityProperty, null, 1, 150, Motion.Out);
+            Motion.Run(_scrim, OpacityProperty, null, 1, 90, Motion.Out);
             return;
         }
         var scrim = _scrim;
         if (scrim is null) return;
         _scrim = null;
-        Motion.Run(scrim, OpacityProperty, null, 0, 130, Motion.In, () => Body.Children.Remove(scrim));
+        Motion.Run(scrim, OpacityProperty, null, 0, 130, Motion.Out, () => Body.Children.Remove(scrim));
     }
 
     private void OpenTaskbarOptions()
@@ -409,7 +289,7 @@ public partial class PanelWindow : Window
         OpenDeviceOptions(row.Key);
     }
 
-    private void DeviceRowClick(object sender, MouseButtonEventArgs e)
+    private async void DeviceRowClick(object sender, MouseButtonEventArgs e)
     {
         if (_showcase || _taskbarOptionsOpen || sender is not FrameworkElement element) return;
         string? key = element.DataContext switch { RowItem row => row.Key, OtherItem other => other.Key, _ => null };
@@ -418,7 +298,16 @@ public partial class PanelWindow : Window
         _taskbarOptionsOpen = true;
         try
         {
-            new DeviceHistoryWindow(this, name, device, _settings, () => read(device.Key)).ShowDialog();
+            // Usually ready within a few ms: waiting for it lets the window open at its final size, without a "loading" flash.
+            var history = read(device.Key);
+            await Task.WhenAny(history, Task.Delay(250));
+            if (!IsVisible || _dismissing || _closing) return;
+            new DeviceHistoryWindow(this, name, device, _settings, () => history,
+                _rates.TryGetValue(device.Key, out var rates) ? rates : null).ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("OpenDeviceHistory", ex);
         }
         finally
         {
@@ -526,6 +415,15 @@ public partial class PanelWindow : Window
     {
         if (completesRefresh) _busy = false;
         _last = result;
+        if (IsVisible) Render();
+    }
+
+    private IReadOnlyDictionary<string, BatteryRates> _rates = new Dictionary<string, BatteryRates>();
+
+    /// <summary>Measured rates from the battery history, for the time left on each row.</summary>
+    public void SetRates(IReadOnlyDictionary<string, BatteryRates> rates)
+    {
+        _rates = rates;
         if (IsVisible) Render();
     }
 
@@ -650,10 +548,13 @@ public partial class PanelWindow : Window
     {
         if (on)
         {
+            SettingsGroupKey = "";
             EnsureSettingsPage();
             LoadSettings();
+            SettingsSearch.Clear();
+            FilterSettings();
         }
-        else if (_settingsPage is not null) SettingsSearch.Clear();
+        else SettingsGroupKey = "";
         bool wasAbout = AboutView.Visibility == Visibility.Visible;
         bool changed = (SettingsView.Visibility == Visibility.Visible) != on || wasAbout;
         MainView.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
@@ -702,11 +603,21 @@ public partial class PanelWindow : Window
             ColorSystem.IsChecked = _settings.ColorMode == "system";
             ColorDark.IsChecked = _settings.ColorMode == "dark";
             ColorLight.IsChecked = _settings.ColorMode == "light";
+            AccentName.Text = L.T("Cor própria", "Custom color"); // a color typed into settings.json has no swatch
+            foreach (System.Windows.Controls.RadioButton b in AccentPalette.Children)
+            {
+                b.IsChecked = string.Equals((string)b.Tag, _settings.AccentColor, StringComparison.OrdinalIgnoreCase);
+                if (b.IsChecked == true) AccentName.Text = System.Windows.Automation.AutomationProperties.GetName(b);
+            }
             AnimationsSwitch.IsChecked = _settings.AnimationsEnabled;
             CompactSwitch.IsChecked = _settings.CompactPanel;
             PanelTextSizeSlider.Value = _settings.PanelFontSize;
             PanelTextSizeLabel.Text = $"{L.T("Panel text size", "Panel text size")} · {_settings.PanelFontSize}";
             ListenOnlySwitch.IsChecked = _settings.ListenOnly;
+            ChargeReminderSwitch.IsChecked = _settings.ChargeReminderEnabled;
+            ChargeReminderDetails.Visibility = _settings.ChargeReminderEnabled ? Visibility.Visible : Visibility.Collapsed;
+            ChargeReminderSlider.Value = _settings.ChargeReminderLevel;
+            ChargeReminderValue.Text = $"{_settings.ChargeReminderLevel}%";
             ThresholdSlider.Value = _settings.LowBatteryThreshold;
             ThresholdValue.Text = $"{_settings.LowBatteryThreshold}%";
             AutostartSwitch.IsChecked = Autostart.IsEnabled();
@@ -745,12 +656,17 @@ public partial class PanelWindow : Window
                         : L.T("Sem desfoque o vidro só escurece o fundo. Se atrapalhar a leitura, suba a película.", "Without blur the glass only darkens the background. If it gets hard to read, raise the tint.");
 
             WidgetSwitch.IsChecked = _settings.WidgetEnabled;
+            EdgeDetails.Visibility = _settings.WidgetEnabled ? Visibility.Visible : Visibility.Collapsed;
             ChargingFirstSwitch.IsChecked = _settings.ChargingDevicesFirst;
             DisconnectedMinutesSlider.Value = _settings.DisconnectedVisibleMinutes;
-            DisconnectedMinutesLabel.Text = $"{L.T("Keep disconnected devices (minutes, 0 off)", "Keep disconnected devices (minutes, 0 off)")} · {_settings.DisconnectedVisibleMinutes}";
+            DisconnectedMinutesLabel.Text = $"{L.T("Manter na lista ao desconectar", "Keep in the list after disconnecting")} · {(_settings.DisconnectedVisibleMinutes == 0 ? L.T("Desligado", "Off") : $"{_settings.DisconnectedVisibleMinutes} {L.T("min", "min")}")}";
             HistorySwitch.IsChecked = _settings.HistoryEnabled;
+            HistoryRetentionLabel.Visibility = HistoryRetentionSlider.Visibility = _settings.HistoryEnabled ? Visibility.Visible : Visibility.Collapsed;
             AutoUpdatesSwitch.IsChecked = _settings.AutoUpdateChecks;
             PollingModeChoice.SelectedValue = _settings.PollingMode;
+            // A hand-edited value that is not on the list shows as the closest choice below it.
+            AutoReadChoice.SelectedValue = (_settings.AutoReadMinutes switch { <= 0 => 0, < 5 => 1, < 15 => 5, < 30 => 15, _ => 30 }).ToString();
+            AutoReadChoice.IsEnabled = !_settings.ListenOnly;
             PollingIntervalSlider.Value = _settings.CustomPollingSeconds;
             PollingIntervalSlider.Visibility = PollingIntervalText.Visibility = _settings.PollingMode == "custom" ? Visibility.Visible : Visibility.Collapsed;
             PollingIntervalText.Text = $"{L.T("Custom interval", "Custom interval")} · {_settings.CustomPollingSeconds} s";
@@ -933,14 +849,16 @@ public partial class PanelWindow : Window
         SoundSwitch.Click += (_, _) => Changed(() => _settings.NotifySound = SoundSwitch.IsChecked == true);
         FullScreenNoticesSwitch.Click += (_, _) =>
             Changed(() => _settings.DeferNotificationsInFullScreen = FullScreenNoticesSwitch.IsChecked == true);
-        ListenOnlySwitch.Click += (_, _) => Changed(() => _settings.ListenOnly = ListenOnlySwitch.IsChecked == true); // vale na proxima leitura
+        ListenOnlySwitch.Click += (_, _) => Changed(() => AutoReadChoice.IsEnabled = !(_settings.ListenOnly = ListenOnlySwitch.IsChecked == true)); // vale na proxima leitura
         BlurSwitch.Click += (_, _) => Changed(() =>
         {
             _settings.GlassBlur = BlurSwitch.IsChecked == true;
             if (_settings.GlassBlur) _settings.GlassOpacity = Math.Min(_settings.GlassOpacity, 30); // pelicula alta esconde o borrado
-            Theme.Apply(Theme.Parse(_settings.Appearance), _settings.GlassOpacity, _settings.GlassBlur, _settings.ColorMode);
+            Theme.Apply(_settings);
         });
         ColorsButton.Click += (_, _) => TrayController.OpenExternal("ms-settings:colors");
+        ChargeReminderSwitch.Click += (_, _) => Changed(() => _settings.ChargeReminderEnabled = ChargeReminderSwitch.IsChecked == true);
+        ChargeReminderSlider.ValueChanged += (_, e) => Changed(() => _settings.ChargeReminderLevel = (int)Math.Round(e.NewValue));
         ThresholdSlider.ValueChanged += (_, e) => Changed(() => _settings.LowBatteryThreshold = (int)Math.Round(e.NewValue));
         AutostartSwitch.Click += (_, _) => Changed(() => Autostart.Set(AutostartSwitch.IsChecked == true));
         SilentStartupSwitch.Click += (_, _) => Changed(() => _settings.SilentWindowsStartup = SilentStartupSwitch.IsChecked == true);
@@ -961,6 +879,12 @@ public partial class PanelWindow : Window
         ColorSystem.Checked += (_, _) => SetColorMode("system");
         ColorDark.Checked += (_, _) => SetColorMode("dark");
         ColorLight.Checked += (_, _) => SetColorMode("light");
+        foreach (System.Windows.Controls.RadioButton b in AccentPalette.Children)
+            b.Checked += (_, _) => Changed(() =>
+            {
+                _settings.AccentColor = (string)b.Tag;
+                Theme.Apply(_settings);
+            });
         AnimationsSwitch.Click += (_, _) => Changed(() => _settings.AnimationsEnabled = AnimationsSwitch.IsChecked == true);
         CompactSwitch.Click += (_, _) => Changed(() => { _settings.CompactPanel = CompactSwitch.IsChecked == true; ApplyPanelDensity(); });
         PanelTextSizeSlider.ValueChanged += (_, e) => Changed(() => { _settings.PanelFontSize = (int)e.NewValue; ApplyPanelDensity(); });
@@ -968,7 +892,7 @@ public partial class PanelWindow : Window
         void SetColorMode(string mode) => Changed(() =>
         {
             _settings.ColorMode = mode;
-            Theme.Apply(Theme.Parse(_settings.Appearance), _settings.GlassOpacity, _settings.GlassBlur, mode);
+            Theme.Apply(_settings);
         });
         LanguageAuto.Checked += (_, _) => Changed(() => _settings.Language = "auto");
         LanguagePt.Checked += (_, _) => Changed(() => _settings.Language = "pt");
@@ -982,13 +906,13 @@ public partial class PanelWindow : Window
         void SetAppearance(Appearance a) => Changed(() =>
         {
             _settings.Appearance = Theme.ToSetting(a);
-            Theme.Apply(a, _settings.GlassOpacity, _settings.GlassBlur, _settings.ColorMode);
+            Theme.Apply(_settings);
         });
         // ponytail: salva a cada passo do arrasto; settings.json e' pequeno.
         OpacitySlider.ValueChanged += (_, e) => Changed(() =>
         {
             _settings.GlassOpacity = (int)Math.Round(e.NewValue);
-            Theme.Apply(Theme.Parse(_settings.Appearance), _settings.GlassOpacity, _settings.GlassBlur, _settings.ColorMode);
+            Theme.Apply(_settings);
         });
         AppearanceGlass.Checked += (_, _) => SetAppearance(Appearance.Glass);
         AppearanceSystem.Checked += (_, _) => SetAppearance(Appearance.System);
@@ -1003,6 +927,10 @@ public partial class PanelWindow : Window
             _settings.DisconnectedVisibleMinutes = (int)e.NewValue;
             Render();
         });
+        AutoReadChoice.SelectionChanged += (_, _) =>
+        {
+            if (AutoReadChoice.SelectedValue is string minutes) Changed(() => _settings.AutoReadMinutes = int.Parse(minutes));
+        };
         PollingModeChoice.SelectionChanged += (_, _) =>
         {
             if (PollingModeChoice.SelectedValue is string mode) Changed(() => _settings.PollingMode = mode);
@@ -1074,33 +1002,6 @@ public partial class PanelWindow : Window
             : null);
     }
 
-    private void OnChargeShimmerLoaded(object sender, RoutedEventArgs e) => UpdateChargeShimmer(sender);
-
-    private void OnChargeShimmerVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateChargeShimmer(sender);
-
-    private static void UpdateChargeShimmer(object sender)
-    {
-        if (sender is not System.Windows.Shapes.Rectangle { Fill: LinearGradientBrush fill } rectangle) return;
-
-        if (!rectangle.IsVisible || !Motion.Enabled)
-        {
-            if (fill.RelativeTransform is TranslateTransform { IsFrozen: false } oldOffset)
-                oldOffset.BeginAnimation(TranslateTransform.XProperty, null);
-            return;
-        }
-
-        if (fill.RelativeTransform is TranslateTransform { HasAnimatedProperties: true }) return;
-        var brush = fill.Clone();
-        var offset = new TranslateTransform(-0.8, 0);
-        brush.RelativeTransform = offset;
-        rectangle.Fill = brush;
-        offset.BeginAnimation(TranslateTransform.XProperty,
-            new DoubleAnimation(-0.8, 0.8, TimeSpan.FromSeconds(1.8))
-            {
-                RepeatBehavior = RepeatBehavior.Forever,
-            });
-    }
-
     private IReadOnlyList<DeviceRowView> _renderedRows = Array.Empty<DeviceRowView>();
     private IReadOnlyList<ConsentRowView> _renderedConsent = Array.Empty<ConsentRowView>();
     private IReadOnlyList<OtherRowView> _renderedOthers = Array.Empty<OtherRowView>();
@@ -1115,6 +1016,8 @@ public partial class PanelWindow : Window
         var devices = shown?.Devices ?? Array.Empty<DeviceEntry>();
         int threshold = _settings.LowBatteryThreshold;
         var main = PanelView.MainRows(devices, threshold, DateTime.UtcNow, _settings);
+        for (int i = 0; i < main.Count && _examples is null; i++)
+            if (_rates.TryGetValue(main[i].Key, out var rates)) main[i] = main[i] with { Remaining = PanelView.Remaining(main[i], rates) };
         if (_examples is null && RecentDisconnects is { } disconnected) main.AddRange(disconnected.Rows(_settings, DateTime.UtcNow));
         var consent = PanelView.NeedConsent(devices, d => PendingHidConsent?.Invoke(d), _settings);
         if (consent.Count != 0)
@@ -1147,20 +1050,12 @@ public partial class PanelWindow : Window
             _renderedOthers = others;
         }
 
-        // Cabecalho
-        var low = main.Where(r => r.IsLow).ToList();
-        int firstLowThreshold = low.Count == 1 ? _settings.PreferencesFor(low[0].Key)?.AlertThreshold ?? threshold : threshold;
-        var charging = main.FirstOrDefault(r => r.IsCharging);
+        // Header. Low and charging devices show it on their own battery, so only a failure is said here.
         bool failed = !_busy && _last?.FatalError is not null;
-        string? subtitle = _busy ? L.T("Atualizando os aparelhos sob demanda", "Refreshing devices on demand")
-            : failed && devices.Count > 0 ? L.T("Falha ao atualizar; mostrando a ultima leitura", "Refresh failed; showing the last reading")
-            : low.Count == 1 ? L.T($"{low[0].Name} abaixo de {firstLowThreshold}%", $"{low[0].Name} below {firstLowThreshold}%")
-            : low.Count > 1 ? $"{low.Count} · {L.T("Bateria baixa", "Low battery")}"
-            : charging is not null ? $"{charging.Name} · {charging.ChargeText}"
-            : null;
+        string? subtitle = failed && devices.Count > 0 ? L.T("Falha ao atualizar; mostrando a ultima leitura", "Refresh failed; showing the last reading") : null;
         SubtitleText.Text = subtitle ?? "";
         SubtitleText.Visibility = subtitle is null ? Visibility.Collapsed : Visibility.Visible;
-        SubtitleText.Foreground = (Brush)FindResource(!_busy && (failed || low.Count > 0) ? "Level.Alert" : "Text.Tertiary");
+        SubtitleText.Foreground = (Brush)FindResource("Level.Alert");
 
         ReadingPill.Visibility = _busy ? Visibility.Visible : Visibility.Collapsed;
         RefreshButton.Visibility = _busy ? Visibility.Collapsed : Visibility.Visible;
@@ -1193,66 +1088,58 @@ public partial class PanelWindow : Window
             : _last?.FatalError is { Length: > 0 } err ? L.T($"Erro na leitura: {err}", $"Reading error: {err}")
             : _last is null ? L.T("Ainda sem leitura", "No reading yet")
             : L.T($"Última leitura às {_last.WhenUtc.ToLocalTime():t}", $"Last reading at {_last.WhenUtc.ToLocalTime():t}"); // :t = hora curta do Windows (12 h ou 24 h)
-        LiveLegend.Visibility = main.Any(r => r.IsLive) ? Visibility.Visible : Visibility.Collapsed;
     }
 }
 
-/// <summary>Linha da lista principal com as cores ja resolvidas para o tema atual.</summary>
+/// <summary>One battery of the main list, with the colors already resolved for the current theme.</summary>
 public sealed class RowItem
 {
+    /// <summary>One of the three segments of an Xbox level.</summary>
+    public sealed record Segment(Brush Brush, double Opacity);
+
     public string Key { get; }
-    /// <param name="highlight">Contorno pulsando das boas-vindas; nulo = o normal do tema.</param>
+    /// <param name="highlight">Pulsing outline of the welcome tour; null = the theme's own.</param>
     public RowItem(DeviceRowView v, bool busy, Brush? highlight = null, int? previousPercent = null)
     {
-        CardStroke = highlight ?? R("Card.Stroke");
-        bool reading = busy && !v.IsLive; // "lendo" so nas linhas sob demanda
+        bool reading = busy && !v.IsLive; // only the devices that have to be asked
         bool stale = v.IsStale && !reading;
 
         Key = v.Key;
         Name = v.Name;
-        Origin = Known.OriginLabel(v.Origin);
         Icon = Icons.For(v.CustomIcon ?? v.Kind);
-        Tooltip = v.Tooltip;
-
-        ShowLive = v.IsLive;
-        IsReading = reading;
-        IsStale = stale;
-        ChargeText = v.ChargeText;
-        ShowCharge = v.ChargeText is not null && !reading;
-        Age = v.Age;
-        ShowAge = v.Age is not null && !reading;
-        AgeBrush = R(stale ? "Text.Secondary" : "Text.Tertiary");
-        Note = v.Note;
-        ShowNote = v.Note is not null && !reading;
-        NoteBrush = R(v.IsLow ? "Level.Alert" : "Text.Tertiary");
+        Detail = PanelView.Detail(v, reading);
+        Tooltip = PanelView.TooltipText(v, DateTime.UtcNow);
+        Spoken = $"{v.Name}, {PanelView.ValueText(v)}, {Detail}";
 
         IsPercent = v.ValueKind == ValueKind.Percent;
         IsBand = v.ValueKind == ValueKind.Band;
         IsCable = v.ValueKind == ValueKind.Cable;
         Percent = v.Percent;
         BandLabel = v.BandLabel;
-        var fillPercent = v.Percent;
-        if (IsPercent && previousPercent is int previous && previous != v.Percent)
-        {
-            fillPercent = Math.Max(previous, v.Percent);
-            FillMotion = new Motion.BatteryFillTransition((double)previous / fillPercent, (double)v.Percent / fillPercent);
-        }
-        FillWidth = new GridLength(fillPercent, GridUnitType.Star);
-        RestWidth = new GridLength(100 - fillPercent, GridUnitType.Star);
+        ShowBolt = v.ChargeText is not null && !IsCable && !v.IsStale && !reading;
 
-        BarBrush = v.IsBelowThreshold ? R("Ember.Alert") : stale ? R("Level.Stale") : DeviceAccent(v.CustomAccent) ?? R("Ember");
-        BarOpacity = reading ? 0.45 : 1;
-        bool lit = !v.IsLow && !stale && !reading;
-        GlowOpacity = lit ? (ShowCharge ? 0.8 : 0.5) : 0;
-        ShowShimmer = v.IsCharging && ShowCharge;
-        ValueBrush = R(v.IsLow ? "Level.Alert" : "Text.Primary");
-        ValueOpacity = stale || reading ? 0.5 : 1;
+        if (IsPercent && previousPercent is int previous && previous != v.Percent && v.Percent > 0)
+            FillMotion = new Motion.BatteryFillTransition((double)previous / v.Percent, 1);
+        FillWidth = new GridLength(v.Percent, GridUnitType.Star);
+        RestWidth = new GridLength(Math.Max(0, 100 - v.Percent), GridUnitType.Star);
+        FillMinWidth = v.Percent > 0 ? 12 : 0; // below this the round corners no longer fit
 
-        Brush filled = R(reading ? "Level.Stale" : v.IsLow ? "Level.Alert" : "Accent.Text");
-        Brush track = R("Level.Track");
-        Seg0 = v.BandCount > 0 ? filled : track;
-        Seg1 = v.BandCount > 1 ? filled : track;
-        Seg2 = v.BandCount > 2 ? filled : track;
+        // Orange = low and green = charging, whatever the accent color is. A low value stays orange when it is old.
+        double strength = Theme.IsDark ? 0.36 : 0.28;
+        (FillBrush, FillOpacity) = ShowBolt ? (R("Battery.Charge"), strength)
+            : v.IsLow ? (R("Battery.Low"), strength)
+            : stale ? (R("Battery.Stale"), Theme.IsDark ? 0.24 : 0.14)
+            : (DeviceAccent(v.CustomAccent) ?? R("Battery.Fill"), strength);
+        if (reading) FillOpacity *= 0.6;
+        Outline = highlight ?? R("Battery.Outline");
+        ValueOpacity = stale || reading ? 0.6 : 1;
+        TextOpacity = stale ? 0.75 : 1;
+
+        var filled = new Segment(FillBrush, FillOpacity);
+        var empty = new Segment(R("Tile.Fill"), 0.6);
+        Seg0 = v.BandCount > 0 ? filled : empty;
+        Seg1 = v.BandCount > 1 ? filled : empty;
+        Seg2 = v.BandCount > 2 ? filled : empty;
     }
 
     internal static Brush? DeviceAccent(string? accent)
@@ -1264,38 +1151,29 @@ public sealed class RowItem
     }
 
     public string Name { get; }
-    public string Origin { get; }
+    public string Detail { get; }
+    public string Spoken { get; }
     public Geometry Icon { get; }
     public string Tooltip { get; }
-    public bool ShowLive { get; }
-    public bool IsReading { get; }
-    public bool IsStale { get; }
-    public string? ChargeText { get; }
-    public bool ShowCharge { get; }
-    public string? Age { get; }
-    public bool ShowAge { get; }
-    public Brush AgeBrush { get; }
-    public Brush CardStroke { get; }
-    public string? Note { get; }
-    public bool ShowNote { get; }
-    public Brush NoteBrush { get; }
     public bool IsPercent { get; }
     public bool IsBand { get; }
     public bool IsCable { get; }
+    public bool HasLevel => !IsCable;
+    public bool ShowBolt { get; }
     public int Percent { get; }
     public string BandLabel { get; }
     public GridLength FillWidth { get; }
     public GridLength RestWidth { get; }
+    public double FillMinWidth { get; }
     public Motion.BatteryFillTransition? FillMotion { get; }
-    public Brush BarBrush { get; }
-    public double GlowOpacity { get; }
-    public bool ShowShimmer { get; }
-    public double BarOpacity { get; }
-    public Brush ValueBrush { get; }
+    public Brush FillBrush { get; }
+    public double FillOpacity { get; }
+    public Brush Outline { get; }
     public double ValueOpacity { get; }
-    public Brush Seg0 { get; }
-    public Brush Seg1 { get; }
-    public Brush Seg2 { get; }
+    public double TextOpacity { get; }
+    public Segment Seg0 { get; }
+    public Segment Seg1 { get; }
+    public Segment Seg2 { get; }
 
     internal static Brush R(string key) => (Brush)System.Windows.Application.Current.Resources[key];
 }

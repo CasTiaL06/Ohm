@@ -315,125 +315,91 @@
             </DataTemplate.Triggers>
         </DataTemplate>
 
-        <!-- Uma linha da lista principal. -->
+        <!-- One device: a battery whose fill is the level. The second line says one thing only (PanelView.Detail); the rest is in the tooltip. -->
         <DataTemplate x:Key="DeviceRow" DataType="{x:Type ui:RowItem}">
-            <Border x:Name="Card" ui:Motion.Hover="{DynamicResource Card.FillHover}" ui:Motion.Press="0.985"
-                    Margin="{DynamicResource Panel.CardGap}" Padding="{DynamicResource Panel.CardPadding}" CornerRadius="11" BorderThickness="1"
-                    Background="{DynamicResource Card.Fill}" BorderBrush="{Binding CardStroke}"
-                    ToolTip="{Binding Tooltip}" ToolTipService.InitialShowDelay="500"
-                    MouseLeftButtonUp="DeviceRowClick" MouseRightButtonUp="DeviceRowSettingsClick" Cursor="Hand">
-                <Grid>
+            <Grid Margin="{DynamicResource Panel.CardGap}" Background="Transparent" ui:Motion.Press="0.985"
+                  ToolTip="{Binding Tooltip}" ToolTipService.InitialShowDelay="700" ToolTipService.Placement="Left" ToolTipService.HorizontalOffset="-18"
+                  AutomationProperties.Name="{Binding Spoken}"
+                  MouseLeftButtonUp="DeviceRowClick" MouseRightButtonUp="DeviceRowSettingsClick" Cursor="Hand">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="7" />
+                </Grid.ColumnDefinitions>
+
+                <Border x:Name="Card" ui:Motion.Hover="{DynamicResource Card.FillHover}" Background="Transparent" CornerRadius="13" />
+                <Border CornerRadius="13" BorderThickness="2" BorderBrush="{Binding Outline}"
+                        Visibility="{Binding HasLevel, Converter={StaticResource Vis}}" />
+                <Rectangle RadiusX="12" RadiusY="12" StrokeThickness="2" StrokeDashArray="3 2" Stroke="{Binding Outline}"
+                           Visibility="{Binding IsCable, Converter={StaticResource Vis}}" />
+                <Border Grid.Column="1" Width="5" Height="26" Margin="2,0,0,0" CornerRadius="0,4,4,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Background="{Binding Outline}" />
+
+                <!-- Level: one fill (percentage) or three segments (Xbox levels, which are not a percentage). -->
+                <Grid x:Name="Level" Margin="6" Visibility="{Binding IsPercent, Converter={StaticResource Vis}}">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="32" />
-                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="{Binding FillWidth}" MinWidth="{Binding FillMinWidth}" />
+                        <ColumnDefinition Width="{Binding RestWidth}" />
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="LevelFill" CornerRadius="8" Background="{Binding FillBrush}" Opacity="{Binding FillOpacity}"
+                            ui:Motion.BatteryFill="{Binding FillMotion}" />
+                </Grid>
+                <Grid Margin="6" Visibility="{Binding IsBand, Converter={StaticResource Vis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="4" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="4" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border CornerRadius="8" Background="{Binding Seg0.Brush}" Opacity="{Binding Seg0.Opacity}" />
+                    <Border Grid.Column="2" CornerRadius="8" Background="{Binding Seg1.Brush}" Opacity="{Binding Seg1.Opacity}" />
+                    <Border Grid.Column="4" CornerRadius="8" Background="{Binding Seg2.Brush}" Opacity="{Binding Seg2.Opacity}" />
+                </Grid>
+
+                <Grid MinHeight="{DynamicResource Panel.BatteryHeight}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="50" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+                    <Viewbox Width="19" Height="19" Margin="6,0,0,0" Opacity="{Binding ValueOpacity}">
+                        <Path Style="{StaticResource Glyph}" Data="{Binding Icon}" Stroke="{DynamicResource Text.Primary}" />
+                    </Viewbox>
 
-                    <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource Tile.Fill}" VerticalAlignment="Center">
-                        <Viewbox Width="18" Height="18">
-                            <Path Style="{StaticResource Glyph}" Data="{Binding Icon}" Stroke="{DynamicResource Text.Secondary}" />
-                        </Viewbox>
-                    </Border>
-
-                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" LineHeight="20" />
-                        <WrapPanel Margin="0,2,0,0">
-                            <TextBlock Style="{StaticResource Caption}" Text="{Binding Origin}" Margin="0,0,8,0" />
-                            <StackPanel Orientation="Horizontal" Margin="0,0,8,0" Visibility="{Binding ShowLive, Converter={StaticResource Vis}}">
-                                <Ellipse Width="6" Height="6" Fill="{DynamicResource Ember}" Margin="0,1,5,0" VerticalAlignment="Center">
-                                    <Ellipse.Effect><DropShadowEffect ShadowDepth="0" BlurRadius="6" Color="{DynamicResource Ember.Color}" Opacity="0.7" /></Ellipse.Effect>
-                                </Ellipse>
-                                <TextBlock Style="{StaticResource Caption}" Foreground="{DynamicResource Text.Secondary}" Text="{ui:Tr 'ao vivo', 'live'}" />
-                            </StackPanel>
-                            <TextBlock Style="{StaticResource Caption}" Foreground="{DynamicResource Text.Secondary}" Text="{ui:Tr 'lendo…', 'reading…'}" Margin="0,0,8,0"
-                                       Visibility="{Binding IsReading, Converter={StaticResource Vis}}" />
-                            <TextBlock Style="{StaticResource Caption}" Text="{Binding ChargeText}" Margin="0,0,8,0"
-                                       Visibility="{Binding ShowCharge, Converter={StaticResource Vis}}" />
-                            <StackPanel Orientation="Horizontal" Margin="0,0,8,0" Visibility="{Binding ShowAge, Converter={StaticResource Vis}}">
-                                <Viewbox Width="12" Height="12" Margin="0,1,4,0" Visibility="{Binding IsStale, Converter={StaticResource Vis}}">
-                                    <Path Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.Clock}" Stroke="{Binding AgeBrush}" />
-                                </Viewbox>
-                                <TextBlock Style="{StaticResource Caption}" Text="{Binding Age}" Foreground="{Binding AgeBrush}" />
-                            </StackPanel>
-                            <TextBlock Style="{StaticResource Caption}" Text="{Binding Note}" Foreground="{Binding NoteBrush}"
-                                       TextTrimming="CharacterEllipsis"
-                                       Visibility="{Binding ShowNote, Converter={StaticResource Vis}}" />
-                        </WrapPanel>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,8" Opacity="{Binding TextOpacity}">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" LineHeight="19" />
+                        <DockPanel>
+                            <Viewbox DockPanel.Dock="Left" Width="13" Height="13" Margin="-2,0,2,0" VerticalAlignment="Center"
+                                     Visibility="{Binding ShowBolt, Converter={StaticResource Vis}}">
+                                <Path x:Name="Bolt" Width="20" Height="20" Data="{x:Static ui:Icons.Bolt}" Fill="{DynamicResource Battery.Charge}" />
+                            </Viewbox>
+                            <TextBlock Style="{StaticResource Caption}" Foreground="{DynamicResource Text.Secondary}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
                     </StackPanel>
 
-                    <!-- Valor: numero, faixa ou cabo. -->
-                    <Grid Grid.Column="3" VerticalAlignment="Center" Margin="12,0,0,0" Opacity="{Binding ValueOpacity}">
-                        <Border Padding="8,3" CornerRadius="8" Background="{DynamicResource Tile.Fill}"
-                                Visibility="{Binding IsPercent, Converter={StaticResource Vis}}">
-                        <StackPanel Orientation="Horizontal">
-                            <Viewbox Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center"
-                                     Visibility="{Binding ShowCharge, Converter={StaticResource Vis}}">
-                                <Path Width="20" Height="20" Data="{x:Static ui:Icons.Bolt}" Fill="{DynamicResource Charge.Light}" />
-                            </Viewbox>
-                            <TextBlock Text="{Binding Percent}" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="20" FontWeight="SemiBold"
-                                       Typography.NumeralAlignment="Tabular" Foreground="{Binding ValueBrush}" VerticalAlignment="Bottom" />
-                            <TextBlock Text="%" FontSize="13" FontWeight="SemiBold" Foreground="{Binding ValueBrush}" Margin="1,0,0,3" VerticalAlignment="Bottom" />
-                        </StackPanel>
-                        </Border>
-                        <Border Visibility="{Binding IsBand, Converter={StaticResource Vis}}" CornerRadius="999" Padding="10,3"
-                                Background="{DynamicResource Tile.Fill}">
-                            <TextBlock Text="{Binding BandLabel}" FontSize="13" FontWeight="SemiBold" Foreground="{Binding ValueBrush}" />
-                        </Border>
+                    <!-- Value: number, Xbox level or cable. -->
+                    <Grid Grid.Column="2" VerticalAlignment="Center" Margin="10,0,17,0" Opacity="{Binding ValueOpacity}">
+                        <TextBlock Visibility="{Binding IsPercent, Converter={StaticResource Vis}}" FontFamily="Segoe UI Variable Display, Segoe UI"
+                                   FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Text.Primary}">
+                            <Run Text="{Binding Percent, Mode=OneWay}" FontSize="28" /><Run Text="%" FontSize="16" Foreground="{DynamicResource Text.Secondary}" />
+                        </TextBlock>
+                        <TextBlock Text="{Binding BandLabel}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}"
+                                   Visibility="{Binding IsBand, Converter={StaticResource Vis}}" />
                         <StackPanel Orientation="Horizontal" Visibility="{Binding IsCable, Converter={StaticResource Vis}}">
-                            <Viewbox Width="14" Height="14" Margin="0,0,5,0">
-                                <Path Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.Plug}" Stroke="{DynamicResource Text.Secondary}" />
+                            <Viewbox Width="16" Height="16" Margin="0,0,6,0">
+                                <Path Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.Plug}" Stroke="{DynamicResource Text.Primary}" />
                             </Viewbox>
-                            <TextBlock Text="{ui:Tr 'no cabo', 'wired'}" FontSize="13" Foreground="{DynamicResource Text.Secondary}" />
+                            <TextBlock Text="{ui:Tr 'no cabo', 'wired'}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Grid>
-
-                    <!-- Barra continua (percentual) ou 3 blocos (faixa). -->
-                    <Border Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Margin="0,8,0,0" Height="4" CornerRadius="2"
-                            Background="{DynamicResource Level.TrackFade}"
-                            Visibility="{Binding IsPercent, Converter={StaticResource Vis}}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="{Binding FillWidth}" />
-                                <ColumnDefinition Width="{Binding RestWidth}" />
-                            </Grid.ColumnDefinitions>
-                            <!-- Brasa: some na ponta e brilha; carregando, o reflexo vai e volta. -->
-                            <Border CornerRadius="2" Background="{Binding BarBrush}" Opacity="{Binding BarOpacity}" ClipToBounds="True"
-                                    ui:Motion.BatteryFill="{Binding FillMotion}">
-                                <Border.Effect><DropShadowEffect ShadowDepth="0" BlurRadius="6" Color="{DynamicResource Ember.Color}" Opacity="{Binding GlowOpacity}" /></Border.Effect>
-                            </Border>
-                        </Grid>
-                    </Border>
-                    <Rectangle Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Height="2" RadiusX="1" RadiusY="1"
-                               Margin="0,15,0,0" VerticalAlignment="Top"
-                               Visibility="{Binding ShowShimmer, Converter={StaticResource Vis}}"
-                               Loaded="OnChargeShimmerLoaded" IsVisibleChanged="OnChargeShimmerVisibilityChanged">
-                        <Rectangle.Fill>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                <GradientStop Color="#0061F2D8" Offset="0.24" />
-                                <GradientStop Color="#FF61F2D8" Offset="0.5" />
-                                <GradientStop Color="#0061F2D8" Offset="0.76" />
-                            </LinearGradientBrush>
-                        </Rectangle.Fill>
-                    </Rectangle>
-                    <UniformGrid Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Margin="0,8,-4,0" Columns="3"
-                                 Visibility="{Binding IsBand, Converter={StaticResource Vis}}">
-                        <Border Height="6" CornerRadius="1" Margin="0,0,4,0" Background="{Binding Seg0}" />
-                        <Border Height="6" CornerRadius="1" Margin="0,0,4,0" Background="{Binding Seg1}" />
-                        <Border Height="6" CornerRadius="1" Margin="0,0,4,0" Background="{Binding Seg2}" />
-                    </UniformGrid>
                 </Grid>
-            </Border>
+            </Grid>
         </DataTemplate>
 
         <!-- Uma linha de "outros": icone tracejado, nome e motivo em ate 2 linhas. -->
         <!-- Aparelho de marca nao testada, esperando licenca (mostra aprovada em 2026-11-12). -->
         <DataTemplate x:Key="ConsentRow" DataType="{x:Type ui:ConsentItem}">
-            <Border Padding="14,12" Margin="0,0,0,4" CornerRadius="6" Background="{DynamicResource Card.Fill}" ToolTip="{Binding Name}">
+            <Border Padding="12" Margin="0,0,0,12" CornerRadius="13" Background="{DynamicResource Card.Fill}" ToolTip="{Binding Name}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="32" />
@@ -463,7 +429,7 @@
 
         <DataTemplate x:Key="OtherRow" DataType="{x:Type ui:OtherItem}">
             <Border x:Name="Bg" ui:Motion.Hover="{DynamicResource Card.FillHover}" ui:Motion.Press="0.985" Padding="12,8" CornerRadius="6" Background="Transparent"
-                    ToolTip="{Binding Reason}" MouseLeftButtonUp="DeviceRowClick">
+                    ToolTip="{Binding Reason}" ToolTipService.InitialShowDelay="700" ToolTipService.Placement="Left" ToolTipService.HorizontalOffset="-18" MouseLeftButtonUp="DeviceRowClick">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="32" />
@@ -603,7 +569,7 @@
                                               Content="{TemplateBinding Header}" Foreground="{TemplateBinding Foreground}" Cursor="Hand">
                                     <ToggleButton.Template>
                                         <ControlTemplate TargetType="ToggleButton">
-                                            <Border x:Name="HeaderSurface" CornerRadius="8" Padding="11,9" Background="Transparent">
+                                            <Border x:Name="HeaderSurface" CornerRadius="8" Padding="14,12" Background="Transparent">
                                                 <DockPanel>
                                                     <Viewbox DockPanel.Dock="Right" Width="14" Height="14" Margin="8,0,0,0">
                                                         <Path x:Name="Arrow" Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.Chevron}"
@@ -647,20 +613,15 @@
                     <Button x:Name="BackButton" Style="{StaticResource IconButton}" ToolTip="{ui:Tr 'Voltar', 'Back'}" AutomationProperties.Name="{ui:Tr 'Voltar', 'Back'}">
                         <Viewbox Width="16" Height="16"><Path Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.Back}" /></Viewbox>
                     </Button>
-                    <TextBlock Text="{ui:Tr 'Configurações', 'Settings'}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0" />
+                    <TextBlock x:Name="SettingsTitle" Text="{ui:Tr 'Configurações', 'Settings'}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0" />
                 </StackPanel>
 
                 <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}" Padding="16,10,16,12">
                     <TextBlock x:Name="AboutText" Style="{StaticResource Caption}" />
                 </Border>
 
-                <StackPanel DockPanel.Dock="Top" Margin="14,0,14,8">
-                    <DockPanel Margin="0,0,0,6">
-                        <Button x:Name="ResetSettingsCategoryButton" DockPanel.Dock="Right" Margin="6,0,0,0" Style="{StaticResource OutlineButton}"
-                                Content="{ui:Tr 'Reset category', 'Reset category'}" Visibility="Collapsed" />
-                        <ComboBox x:Name="SettingsCategoryPicker" Style="{StaticResource SettingsChoice}" DisplayMemberPath="Label" SelectedValuePath="Key"
-                                  AutomationProperties.Name="{ui:Tr 'Settings category', 'Settings category'}" />
-                    </DockPanel>
+                <StackPanel x:Name="SettingsSearchArea" DockPanel.Dock="Top" Margin="8,0,8,8">
+
                     <Grid>
                         <TextBox x:Name="SettingsSearch" Style="{StaticResource SettingsField}" Padding="34,5,10,5" MaxLength="60"
                                  AutomationProperties.Name="{ui:Tr 'Search settings', 'Search settings'}" />
@@ -687,118 +648,50 @@
                 </StackPanel>
                 <ScrollViewer x:Name="SettingsScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="8,0,8,8">
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="taskbar" Text="{ui:Tr 'Taskbar indicator', 'Taskbar indicator'}" />
-                        <Border Style="{StaticResource Group}" Padding="12,9">
-                            <DockPanel>
-                                <ToggleButton x:Name="TaskbarIndicatorSwitch" DockPanel.Dock="Right" Focusable="True"
-                                              Style="{StaticResource Switch}" AutomationProperties.Name="{ui:Tr 'Show taskbar indicator', 'Show taskbar indicator'}" />
-                                <TextBlock Text="{ui:Tr 'Show taskbar indicator', 'Show taskbar indicator'}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                            </DockPanel>
-                        </Border>
-                        <Button x:Name="TaskbarOptionsButton" Style="{StaticResource FlatRow}" Height="36" Padding="12,0"
-                                Content="{ui:Tr 'Configure taskbar indicator', 'Configure taskbar indicator'}" />
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="devices" Text="{ui:Tr 'Devices', 'Devices'}" />
-                        <Button x:Name="DeviceOptionsButton" Style="{StaticResource FlatRow}" Height="36" Padding="12,0"
-                                Content="{ui:Tr 'Customize devices', 'Customize devices'}" />
-                        <DockPanel Margin="12,6">
-                            <ToggleButton x:Name="ChargingFirstSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                            <TextBlock Text="{ui:Tr 'Show charging devices first', 'Show charging devices first'}" VerticalAlignment="Center" />
-                        </DockPanel>
-                            <TextBlock x:Name="DisconnectedMinutesLabel" Margin="12,4,12,0" TextWrapping="Wrap" />
-                            <Slider x:Name="DisconnectedMinutesSlider" Style="{StaticResource AccentSlider}" Margin="12,0"
-                                    Minimum="0" Maximum="15" TickFrequency="1" IsSnapToTickEnabled="True" />
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="history" Text="{ui:Tr 'Battery history', 'Battery history'}" />
+                        <Border x:Name="SettingsMenu" Style="{StaticResource Group}" />
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="devices" Text="{ui:Tr 'Devices', 'Devices'}" Margin="8,16,0,6" />
                         <Border Style="{StaticResource Group}">
-                            <StackPanel Margin="12,10">
+                            <StackPanel>
+                                <Button x:Name="DeviceOptionsButton" Style="{StaticResource FlatRow}" Padding="14,12">
+                                    <DockPanel>
+                                        <Viewbox DockPanel.Dock="Right" Width="14" Height="14">
+                                            <Path Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.ChevronRight}" Stroke="{DynamicResource Text.Tertiary}" />
+                                        </Viewbox>
+                                        <TextBlock Text="{ui:Tr 'Customize devices', 'Customize devices'}" />
+                                    </DockPanel>
+                                </Button>
+                                <Border Style="{StaticResource Rule}" />
+                                <DockPanel Margin="14,12">
+                                    <ToggleButton x:Name="ChargingFirstSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
+                                    <TextBlock Text="{ui:Tr 'Show charging devices first', 'Show charging devices first'}" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <Border Style="{StaticResource Rule}" />
+                                <StackPanel Margin="14,12">
+                                    <TextBlock x:Name="DisconnectedMinutesLabel" TextWrapping="Wrap" />
+                                    <Slider x:Name="DisconnectedMinutesSlider" Style="{StaticResource AccentSlider}" Margin="0,6,0,0"
+                                            Minimum="0" Maximum="15" TickFrequency="1" IsSnapToTickEnabled="True" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="history" Text="{ui:Tr 'Battery history', 'Battery history'}" Margin="8,16,0,6" />
+                        <Border Style="{StaticResource Group}">
+                            <StackPanel Margin="14,12">
                                 <DockPanel>
                                     <ToggleButton x:Name="HistorySwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
                                     <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Record battery history', 'Record battery history'}" />
                                 </DockPanel>
+                                <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                           Text="{ui:Tr 'Necessário para mostrar o tempo restante. Fica só neste computador.', 'Needed to show the time left. Kept only on this computer.'}" />
                                 <TextBlock x:Name="HistoryRetentionLabel" Margin="0,8,0,0" />
                                 <Slider x:Name="HistoryRetentionSlider" Style="{StaticResource AccentSlider}" Minimum="7" Maximum="90"
                                         TickFrequency="1" IsSnapToTickEnabled="True" />
-                                <Button x:Name="ClearHistoryButton" Style="{StaticResource OutlineButton}" HorizontalAlignment="Left"
+                                <Button x:Name="ClearHistoryButton" Style="{StaticResource OutlineButton}" HorizontalAlignment="Left" Margin="0,10,0,0"
                                         Content="{ui:Tr 'Clear battery history', 'Clear battery history'}" />
                                 <Button x:Name="ExportHistoryButton" Style="{StaticResource OutlineButton}" HorizontalAlignment="Left" Margin="0,6,0,0"
                                         Content="{ui:Tr 'Export battery history', 'Export battery history'}" />
                             </StackPanel>
                         </Border>
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="diagnostics" Text="{ui:Tr 'Diagnostics', 'Diagnostics'}" />
-                        <Button x:Name="DiagnosticsButton" Style="{StaticResource FlatRow}" Height="34" Padding="12,0"
-                                    Content="{ui:Tr 'Device diagnostics', 'Device diagnostics'}" />
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="backup" Text="{ui:Tr 'Backup', 'Backup'}" />
-                        <StackPanel>
-                            <Button x:Name="ExportSettingsButton" Style="{StaticResource FlatRow}" Height="34" Padding="12,0"
-                                    Content="{ui:Tr 'Export settings', 'Export settings'}" />
-                            <Button x:Name="ImportSettingsButton" Style="{StaticResource FlatRow}" Height="34" Padding="12,0"
-                                    Content="{ui:Tr 'Import settings', 'Import settings'}" />
-                            <Button x:Name="ResetSettingsButton" Style="{StaticResource FlatRow}" Height="34" Padding="12,0"
-                                    Content="{ui:Tr 'Restore default settings', 'Restore default settings'}" />
-                        </StackPanel>
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="updates" Text="{ui:Tr 'Updates', 'Updates'}" />
-                        <Border Style="{StaticResource Group}">
-                            <DockPanel Margin="12,6">
-                                <ToggleButton x:Name="AutoUpdatesSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                <TextBlock Text="{ui:Tr 'Automatically check for updates', 'Automatically check for updates'}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                            </DockPanel>
-                        </Border>
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="desktop" Text="{ui:Tr 'Desktop widget', 'Desktop widget'}" />
-                        <Expander Header="{ui:Tr 'Desktop widget options', 'Desktop widget options'}" Margin="0,0,0,8" Style="{StaticResource SettingsExpander}">
-                            <StackPanel x:Name="DesktopWidgetDetails" Margin="11,0,11,8" />
-                        </Expander>
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="performance" Text="{ui:Tr 'Performance', 'Performance'}" />
-                        <Border Style="{StaticResource Group}" Padding="12,9">
-                            <StackPanel>
-                                <TextBlock Text="{ui:Tr 'Bluetooth battery refresh', 'Bluetooth battery refresh'}" />
-                                <ComboBox x:Name="PollingModeChoice" Style="{StaticResource SettingsChoice}" SelectedValuePath="Tag" Margin="0,6,0,6">
-                                    <ComboBoxItem Tag="performance" Content="{ui:Tr 'Performance (180 seconds)', 'Performance (180 seconds)'}" />
-                                    <ComboBoxItem Tag="balanced" Content="{ui:Tr 'Balanced (60 seconds)', 'Balanced (60 seconds)'}" />
-                                    <ComboBoxItem Tag="fast" Content="{ui:Tr 'Fast (30 seconds)', 'Fast (30 seconds)'}" />
-                                    <ComboBoxItem Tag="custom" Content="{ui:Tr 'Custom interval', 'Custom interval'}" />
-                                </ComboBox>
-                                <TextBlock x:Name="PollingIntervalText" Style="{StaticResource Caption}" />
-                                <Slider x:Name="PollingIntervalSlider" Style="{StaticResource AccentSlider}" Minimum="15" Maximum="600"
-                                        TickFrequency="5" IsSnapToTickEnabled="True" />
-                                <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
-                                           Text="{ui:Tr 'Only changes how often Ohm reads the battery level cached by Windows. Device connection events still update separately.', 'Only changes how often Ohm reads the battery level cached by Windows. Device connection events still update separately.'}" />
-                            </StackPanel>
-                        </Border>
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="tray" Text="{ui:Tr 'Tray icon', 'Tray icon'}" />
-                        <Border Style="{StaticResource Group}">
-                            <StackPanel>
-                                <DockPanel Margin="12,10">
-                                    <ToggleButton x:Name="TrayMonochromeSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Monochrome tray icon', 'Monochrome tray icon'}" />
-                                </DockPanel>
-                                <Border Style="{StaticResource Rule}" />
-                                <DockPanel Margin="12,10">
-                                    <ToggleButton x:Name="TrayAnimateSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Animate while charging', 'Animate while charging'}" />
-                                </DockPanel>
-                                <Border Style="{StaticResource Rule}" />
-                                <StackPanel Margin="12,8">
-                                    <DockPanel Margin="0,0,0,8">
-                                        <ToggleButton x:Name="TrayPercentageSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                        <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Show battery percentage', 'Show battery percentage'}" />
-                                    </DockPanel>
-                                    <ComboBox x:Name="TrayDeviceChoice" Style="{StaticResource SettingsChoice}" DisplayMemberPath="Name" SelectedValuePath="Key" Margin="0,0,0,10"
-                                              AutomationProperties.Name="{ui:Tr 'Tray battery device', 'Tray battery device'}" />
-                                    <TextBlock x:Name="TrayLowLabel" />
-                                    <Slider x:Name="TrayLowSlider" Minimum="1" Maximum="98" TickFrequency="1" IsSnapToTickEnabled="True" Style="{StaticResource AccentSlider}" />
-                                    <TextBlock x:Name="TrayMediumLabel" />
-                                    <Slider x:Name="TrayMediumSlider" Minimum="2" Maximum="99" TickFrequency="1" IsSnapToTickEnabled="True" Style="{StaticResource AccentSlider}" />
-                                    <TextBlock x:Name="TrayDurationLabel" />
-                                    <Slider x:Name="TrayDurationSlider" Minimum="2" Maximum="8" TickFrequency="0.2" IsSnapToTickEnabled="True" Style="{StaticResource AccentSlider}" />
-                                    <Button x:Name="ResetTrayButton" HorizontalAlignment="Left" Style="{StaticResource OutlineButton}"
-                                            Content="{ui:Tr 'Reset tray defaults', 'Reset tray defaults'}" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="notifications" Text="{ui:Tr 'Avisos', 'Notifications'}" />
-                        <Expander Header="{ui:Tr 'Notification schedule and types', 'Notification schedule and types'}"
-                                  Margin="0,0,0,8" Style="{StaticResource SettingsExpander}">
-                            <StackPanel x:Name="NotificationDetails" Margin="11,0,11,8" />
-                        </Expander>
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="notifications" Text="{ui:Tr 'Avisos', 'Notifications'}" Margin="8,16,0,6" />
                         <Border Style="{StaticResource Group}">
                             <StackPanel>
                                 <!-- Onde avisar (pagina aprovada em 2026-11-10): escolher mostra um exemplo na hora. -->
@@ -851,50 +744,31 @@
                                     <Slider x:Name="ThresholdSlider" Style="{StaticResource AccentSlider}" Margin="0,12,0,0"
                                             Minimum="1" Maximum="99" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1" />
                                 </StackPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="general" Text="{ui:Tr 'Geral', 'General'}" Margin="8,16,0,6" />
-                        <Border Style="{StaticResource Group}">
-                            <StackPanel>
-                                <DockPanel Margin="14,12">
-                                    <ToggleButton x:Name="AutostartSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock Text="{ui:Tr 'Iniciar com o Windows', 'Start with Windows'}" VerticalAlignment="Center" />
-                                </DockPanel>
-                                <DockPanel Margin="14,8">
-                                    <ToggleButton x:Name="SilentStartupSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock Text="{ui:Tr 'Silent Windows startup', 'Silent Windows startup'}" VerticalAlignment="Center" />
-                                </DockPanel>
-                                <DockPanel Margin="14,8">
-                                    <ToggleButton x:Name="OpenAtStartupSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock Text="{ui:Tr 'Open panel at Windows startup', 'Open panel at Windows startup'}" VerticalAlignment="Center" />
-                                </DockPanel>
                                 <Border Style="{StaticResource Rule}" />
+                                <DockPanel Margin="14,12">
+                                    <ToggleButton x:Name="ChargeReminderSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                                  AutomationProperties.Name="{ui:Tr 'Avisar quando já carregou o suficiente', 'Tell me when it is charged enough'}" />
+                                    <StackPanel>
+                                        <TextBlock Text="{ui:Tr 'Avisar quando já carregou o suficiente', 'Tell me when it is charged enough'}" TextWrapping="Wrap" />
+                                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                                   Text="{ui:Tr 'Lembra de tirar do carregador, uma vez por carga', 'Reminds you to unplug the device, once per charge'}" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <StackPanel x:Name="ChargeReminderDetails" Margin="14,0,14,16">
+                                    <DockPanel>
+                                        <TextBlock x:Name="ChargeReminderValue" DockPanel.Dock="Right" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" />
+                                        <TextBlock Text="{ui:Tr 'Nível para tirar do carregador', 'Level to unplug at'}" />
+                                    </DockPanel>
+                                    <Slider x:Name="ChargeReminderSlider" Style="{StaticResource AccentSlider}" Margin="0,8,0,0"
+                                            AutomationProperties.Name="{ui:Tr 'Nível para tirar do carregador', 'Level to unplug at'}"
+                                            Minimum="50" Maximum="95" SmallChange="5" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="5" />
+                                </StackPanel>
                             </StackPanel>
                         </Border>
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="language" Text="{ui:Tr 'Idioma', 'Language'}" Margin="8,16,0,6" />
-                        <Border Style="{StaticResource Group}">
-                                <StackPanel Margin="14,12">
-                                    <Border Style="{StaticResource SegmentTrack}" Margin="0,10,0,0">
-                                        <UniformGrid Columns="3">
-                                            <RadioButton x:Name="LanguageAuto" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="{ui:Tr 'Do Windows', 'Windows'}" />
-                                            <RadioButton x:Name="LanguagePt" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="Português" />
-                                            <RadioButton x:Name="LanguageEn" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="English" />
-                                            <RadioButton x:Name="LanguageFr" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="Français" />
-                                            <RadioButton x:Name="LanguageRu" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="Русский" />
-                                            <RadioButton x:Name="LanguageZhTw" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="繁體中文" />
-                                            <RadioButton x:Name="LanguageTr" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="Türkçe" />
-                                        </UniformGrid>
-                                    </Border>
-                                    <DockPanel x:Name="LanguageRestart" Margin="0,10,0,0" Visibility="Collapsed">
-                                        <Button x:Name="RestartButton" DockPanel.Dock="Right" Style="{StaticResource OutlineButton}" Margin="10,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock Text="{ui:Tr 'Reabrir agora', 'Reopen now'}" />
-                                        </Button>
-                                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" VerticalAlignment="Center" Text="{ui:Tr 'Vale quando o Ohm abrir de novo.', 'Takes effect when Ohm opens again.'}" />
-                                    </DockPanel>
-                                </StackPanel>
-                        </Border>
-
+                        <Expander Header="{ui:Tr 'Notification schedule and types', 'Notification schedule and types'}"
+                                  Margin="0,6,0,0" Style="{StaticResource SettingsExpander}">
+                            <StackPanel x:Name="NotificationDetails" Margin="14,0,14,8" />
+                        </Expander>
                         <TextBlock Style="{StaticResource GroupLabel}" Tag="game" Text="{ui:Tr 'Game mode', 'Game mode'}" Margin="8,16,0,6" />
                         <Border Style="{StaticResource Group}" Padding="14,10">
                             <StackPanel>
@@ -912,23 +786,10 @@
                                 </DockPanel>
                             </StackPanel>
                         </Border>
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="shortcuts" Text="{ui:Tr 'Global shortcuts', 'Global shortcuts'}" Margin="8,16,0,6" />
-                        <Border Style="{StaticResource Group}" Padding="14,10">
-                            <StackPanel>
-                                <TextBlock Text="{ui:Tr 'Panel shortcut', 'Panel shortcut'}" />
-                                <TextBox x:Name="PanelHotkeyBox" Style="{StaticResource SettingsField}" Margin="0,6,0,12" MaxLength="40"
-                                         AutomationProperties.Name="{ui:Tr 'Panel shortcut', 'Panel shortcut'}" />
-                                <TextBlock Text="{ui:Tr 'Refresh shortcut', 'Refresh shortcut'}" />
-                                <TextBox x:Name="RefreshHotkeyBox" Style="{StaticResource SettingsField}" Margin="0,6,0,8" MaxLength="40"
-                                         AutomationProperties.Name="{ui:Tr 'Refresh shortcut', 'Refresh shortcut'}" />
-                                <TextBlock Style="{StaticResource Caption}" Text="{ui:Tr 'Example: Ctrl+Alt+B. Leave blank to disable.', 'Example: Ctrl+Alt+B. Leave blank to disable.'}" TextWrapping="Wrap" />
-                                <Button x:Name="SaveHotkeysButton" Style="{StaticResource OutlineButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Content="{ui:Tr 'Save', 'Save'}" />
-                                <TextBlock x:Name="HotkeyStatus" Style="{StaticResource Caption}" Foreground="{DynamicResource Level.Alert}" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Border>
                         <TextBlock Style="{StaticResource GroupLabel}" Tag="appearance" Text="{ui:Tr 'Aparência', 'Appearance'}" Margin="8,16,0,6" />
                         <Border Style="{StaticResource Group}" Padding="14,12">
                             <StackPanel>
+                                <TextBlock Text="{ui:Tr 'Fundo do painel', 'Panel background'}" Margin="0,0,0,8" />
                                 <Border Style="{StaticResource SegmentTrack}">
                                     <UniformGrid Columns="3">
                                         <RadioButton x:Name="AppearanceGlass" GroupName="Appearance" Style="{StaticResource Segment}" Padding="4,6" Content="{ui:Tr 'Vidro tingido', 'Tinted glass'}" />
@@ -958,13 +819,31 @@
                                             Minimum="20" Maximum="95" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1" />
                                 </StackPanel>
                                 <TextBlock x:Name="AppearanceNote" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,10,0,0" />
-                                <Border Style="{StaticResource SegmentTrack}" Margin="0,10,0,8">
+                                <TextBlock Text="{ui:Tr 'Tema de cores', 'Color theme'}" Margin="0,14,0,8" />
+                                <Border Style="{StaticResource SegmentTrack}" Margin="0,0,0,12">
                                     <UniformGrid Columns="3">
-                                        <RadioButton x:Name="ColorSystem" GroupName="Colors" Style="{StaticResource Segment}" Content="{ui:Tr 'Do Windows', 'Windows'}" />
-                                        <RadioButton x:Name="ColorDark" GroupName="Colors" Style="{StaticResource Segment}" Content="{ui:Tr 'Dark theme', 'Dark theme'}" />
-                                        <RadioButton x:Name="ColorLight" GroupName="Colors" Style="{StaticResource Segment}" Content="{ui:Tr 'Light theme', 'Light theme'}" />
+                                        <RadioButton x:Name="ColorSystem" GroupName="Colors" Style="{StaticResource Segment}" Padding="4,6" Content="{ui:Tr 'Do Windows', 'Windows'}" />
+                                        <RadioButton x:Name="ColorDark" GroupName="Colors" Style="{StaticResource Segment}" Padding="4,6" Content="{ui:Tr 'Dark theme', 'Dark theme'}" />
+                                        <RadioButton x:Name="ColorLight" GroupName="Colors" Style="{StaticResource Segment}" Padding="4,6" Content="{ui:Tr 'Light theme', 'Light theme'}" />
                                     </UniformGrid>
                                 </Border>
+                                <DockPanel>
+                                    <TextBlock x:Name="AccentName" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{ui:Tr 'Cor de destaque', 'Accent color'}" />
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Text="{ui:Tr 'Colore as baterias, os botões e os interruptores. Laranja (baixa) e verde (carregando) não mudam.', 'Colors the batteries, buttons and switches. Orange (low) and green (charging) stay as they are.'}" />
+                                <!-- The Tag is the saved value. Orange and green are left out: they mean low and charging. -->
+                                <StackPanel x:Name="AccentPalette" Orientation="Horizontal" Margin="-5,4,0,10">
+                                    <RadioButton GroupName="Accent" Tag="default" Style="{StaticResource Swatch}" Width="31" Height="31" Background="{DynamicResource Accent.Default}" ToolTip="{ui:Tr 'Padrão', 'Default'}" AutomationProperties.Name="{ui:Tr 'Padrão', 'Default'}" />
+                                    <RadioButton GroupName="Accent" Tag="windows" Style="{StaticResource Swatch}" Width="31" Height="31" Background="{DynamicResource Accent.Windows}" ToolTip="{ui:Tr 'Tema do Windows', 'Windows theme'}" AutomationProperties.Name="{ui:Tr 'Tema do Windows', 'Windows theme'}" />
+                                    <RadioButton GroupName="Accent" Tag="#4CC2FF" Style="{StaticResource Swatch}" Width="31" Height="31" Background="#4CC2FF" ToolTip="{ui:Tr 'Azul', 'Blue'}" AutomationProperties.Name="{ui:Tr 'Azul', 'Blue'}" />
+                                    <RadioButton GroupName="Accent" Tag="#7C8CFF" Style="{StaticResource Swatch}" Width="31" Height="31" Background="#7C8CFF" ToolTip="{ui:Tr 'Anil', 'Indigo'}" AutomationProperties.Name="{ui:Tr 'Anil', 'Indigo'}" />
+                                    <RadioButton GroupName="Accent" Tag="#2DD4BF" Style="{StaticResource Swatch}" Width="31" Height="31" Background="#2DD4BF" ToolTip="{ui:Tr 'Verde-água', 'Teal'}" AutomationProperties.Name="{ui:Tr 'Verde-água', 'Teal'}" />
+                                    <RadioButton GroupName="Accent" Tag="#C084FC" Style="{StaticResource Swatch}" Width="31" Height="31" Background="#C084FC" ToolTip="{ui:Tr 'Violeta', 'Violet'}" AutomationProperties.Name="{ui:Tr 'Violeta', 'Violet'}" />
+                                    <RadioButton GroupName="Accent" Tag="#F472B6" Style="{StaticResource Swatch}" Width="31" Height="31" Background="#F472B6" ToolTip="{ui:Tr 'Rosa', 'Pink'}" AutomationProperties.Name="{ui:Tr 'Rosa', 'Pink'}" />
+                                    <RadioButton GroupName="Accent" Tag="#FF5C5C" Style="{StaticResource Swatch}" Width="31" Height="31" Background="#FF5C5C" ToolTip="{ui:Tr 'Vermelho', 'Red'}" AutomationProperties.Name="{ui:Tr 'Vermelho', 'Red'}" />
+                                    <RadioButton GroupName="Accent" Tag="#FFD23F" Style="{StaticResource Swatch}" Width="31" Height="31" Background="#FFD23F" ToolTip="{ui:Tr 'Amarelo', 'Yellow'}" AutomationProperties.Name="{ui:Tr 'Amarelo', 'Yellow'}" />
+                                </StackPanel>
                                 <DockPanel Margin="0,0,0,6">
                                     <ToggleButton x:Name="AnimationsSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
                                     <TextBlock Text="{ui:Tr 'Enable animations', 'Enable animations'}" VerticalAlignment="Center" />
@@ -977,7 +856,43 @@
                                 <Slider x:Name="PanelTextSizeSlider" Style="{StaticResource AccentSlider}" Minimum="12" Maximum="18" TickFrequency="1" IsSnapToTickEnabled="True" />
                             </StackPanel>
                         </Border>
-
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="tray" Text="{ui:Tr 'Tray icon', 'Tray icon'}" Margin="8,16,0,6" />
+                        <Border Style="{StaticResource Group}">
+                            <StackPanel>
+                                <DockPanel Margin="14,12">
+                                    <ToggleButton x:Name="TrayMonochromeSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
+                                    <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Monochrome tray icon', 'Monochrome tray icon'}" />
+                                </DockPanel>
+                                <Border Style="{StaticResource Rule}" />
+                                <DockPanel Margin="14,12">
+                                    <ToggleButton x:Name="TrayAnimateSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
+                                    <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Animate while charging', 'Animate while charging'}" />
+                                </DockPanel>
+                                <Border Style="{StaticResource Rule}" />
+                                <StackPanel Margin="14,12">
+                                    <DockPanel Margin="0,0,0,8">
+                                        <ToggleButton x:Name="TrayPercentageSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
+                                        <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Show battery percentage', 'Show battery percentage'}" />
+                                    </DockPanel>
+                                    <ComboBox x:Name="TrayDeviceChoice" Style="{StaticResource SettingsChoice}" DisplayMemberPath="Name" SelectedValuePath="Key" Margin="0,0,0,10"
+                                              AutomationProperties.Name="{ui:Tr 'Tray battery device', 'Tray battery device'}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Expander Header="{ui:Tr 'Mais opções do ícone', 'More icon options'}" Margin="0,6,0,0" Style="{StaticResource SettingsExpander}">
+                            <StackPanel>
+                                <StackPanel Margin="14,4,14,14">
+                                    <TextBlock x:Name="TrayLowLabel" />
+                                    <Slider x:Name="TrayLowSlider" Minimum="1" Maximum="98" TickFrequency="1" IsSnapToTickEnabled="True" Style="{StaticResource AccentSlider}" />
+                                    <TextBlock x:Name="TrayMediumLabel" />
+                                    <Slider x:Name="TrayMediumSlider" Minimum="2" Maximum="99" TickFrequency="1" IsSnapToTickEnabled="True" Style="{StaticResource AccentSlider}" />
+                                    <TextBlock x:Name="TrayDurationLabel" />
+                                    <Slider x:Name="TrayDurationSlider" Minimum="2" Maximum="8" TickFrequency="0.2" IsSnapToTickEnabled="True" Style="{StaticResource AccentSlider}" />
+                                    <Button x:Name="ResetTrayButton" HorizontalAlignment="Left" Style="{StaticResource OutlineButton}"
+                                            Content="{ui:Tr 'Reset tray defaults', 'Reset tray defaults'}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Expander>
                         <TextBlock Style="{StaticResource GroupLabel}" Tag="edge" Text="{ui:Tr 'Widget de borda', 'Edge widget'}" Margin="8,16,0,6" />
                         <Border Style="{StaticResource Group}">
                             <StackPanel>
@@ -988,6 +903,7 @@
                                         <TextBlock Style="{StaticResource Caption}" Text="{ui:Tr 'Arraste o widget para qualquer borda, em qualquer tela', 'Drag the widget to any edge, on any screen'}" />
                                     </StackPanel>
                                 </DockPanel>
+                                <StackPanel x:Name="EdgeDetails">
                                 <Border Style="{StaticResource Rule}" />
                                 <DockPanel Margin="14,10">
                                     <Border DockPanel.Dock="Right" Style="{StaticResource SegmentTrack}">
@@ -1045,21 +961,180 @@
                                         <RadioButton GroupName="HandlePalette" Style="{StaticResource Swatch}" Width="31" Height="31" Background="#E6E6E6" AutomationProperties.Name="{ui:Tr 'Cinza claro', 'Light gray'}" />
                                     </StackPanel>
                                 </StackPanel>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
-
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="taskbar" Text="{ui:Tr 'Taskbar indicator', 'Taskbar indicator'}" Margin="8,16,0,6" />
+                        <Border Style="{StaticResource Group}">
+                            <StackPanel>
+                                <DockPanel Margin="14,12">
+                                    <ToggleButton x:Name="TaskbarIndicatorSwitch" DockPanel.Dock="Right" Focusable="True"
+                                                  Style="{StaticResource Switch}" AutomationProperties.Name="{ui:Tr 'Show taskbar indicator', 'Show taskbar indicator'}" />
+                                    <TextBlock Text="{ui:Tr 'Show taskbar indicator', 'Show taskbar indicator'}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <Border Style="{StaticResource Rule}" />
+                                <Button x:Name="TaskbarOptionsButton" Style="{StaticResource FlatRow}" Padding="14,12">
+                                    <DockPanel>
+                                        <Viewbox DockPanel.Dock="Right" Width="14" Height="14">
+                                            <Path Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.ChevronRight}" Stroke="{DynamicResource Text.Tertiary}" />
+                                        </Viewbox>
+                                        <TextBlock Text="{ui:Tr 'Configure taskbar indicator', 'Configure taskbar indicator'}" TextWrapping="Wrap" />
+                                    </DockPanel>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="desktop" Text="{ui:Tr 'Desktop widget', 'Desktop widget'}" Margin="8,16,0,6" />
+                        <Expander Header="{ui:Tr 'Desktop widget options', 'Desktop widget options'}" Margin="0,0,0,8" Style="{StaticResource SettingsExpander}">
+                            <StackPanel x:Name="DesktopWidgetDetails" Margin="14,0,14,8" />
+                        </Expander>
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="general" Text="{ui:Tr 'Geral', 'General'}" Margin="8,16,0,6" />
+                        <Border Style="{StaticResource Group}">
+                            <StackPanel>
+                                <DockPanel Margin="14,12">
+                                    <ToggleButton x:Name="AutostartSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
+                                    <TextBlock Text="{ui:Tr 'Iniciar com o Windows', 'Start with Windows'}" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <DockPanel Margin="14,12">
+                                    <ToggleButton x:Name="SilentStartupSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
+                                    <TextBlock Text="{ui:Tr 'Silent Windows startup', 'Silent Windows startup'}" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <DockPanel Margin="14,12">
+                                    <ToggleButton x:Name="OpenAtStartupSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
+                                    <TextBlock Text="{ui:Tr 'Open panel at Windows startup', 'Open panel at Windows startup'}" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="language" Text="{ui:Tr 'Idioma', 'Language'}" Margin="8,16,0,6" />
+                        <Border Style="{StaticResource Group}">
+                                <StackPanel Margin="14,12">
+                                    <Border Style="{StaticResource SegmentTrack}">
+                                        <UniformGrid Columns="3">
+                                            <RadioButton x:Name="LanguageAuto" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="{ui:Tr 'Do Windows', 'Windows language'}" />
+                                            <RadioButton x:Name="LanguagePt" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="Português" />
+                                            <RadioButton x:Name="LanguageEn" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="English" />
+                                            <RadioButton x:Name="LanguageFr" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="Français" />
+                                            <RadioButton x:Name="LanguageRu" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="Русский" />
+                                            <RadioButton x:Name="LanguageZhTw" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="繁體中文" />
+                                            <RadioButton x:Name="LanguageTr" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="Türkçe" />
+                                        </UniformGrid>
+                                    </Border>
+                                    <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                               Text="{ui:Tr '“Do Windows” abre o Ohm no idioma do Windows, ou em inglês quando não há tradução.', '“Windows language” opens Ohm in the language of Windows, or in English when there is no translation.'}" />
+                                    <DockPanel x:Name="LanguageRestart" Margin="0,10,0,0" Visibility="Collapsed">
+                                        <Button x:Name="RestartButton" DockPanel.Dock="Right" Style="{StaticResource OutlineButton}" Margin="10,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{ui:Tr 'Reabrir agora', 'Reopen now'}" />
+                                        </Button>
+                                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" VerticalAlignment="Center" Text="{ui:Tr 'Vale quando o Ohm abrir de novo.', 'Takes effect when Ohm opens again.'}" />
+                                    </DockPanel>
+                                </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="shortcuts" Text="{ui:Tr 'Global shortcuts', 'Global shortcuts'}" Margin="8,16,0,6" />
+                        <Border Style="{StaticResource Group}" Padding="14,10">
+                            <StackPanel>
+                                <TextBlock Text="{ui:Tr 'Panel shortcut', 'Panel shortcut'}" />
+                                <TextBox x:Name="PanelHotkeyBox" Style="{StaticResource SettingsField}" Margin="0,6,0,12" MaxLength="40"
+                                         AutomationProperties.Name="{ui:Tr 'Panel shortcut', 'Panel shortcut'}" />
+                                <TextBlock Text="{ui:Tr 'Refresh shortcut', 'Refresh shortcut'}" />
+                                <TextBox x:Name="RefreshHotkeyBox" Style="{StaticResource SettingsField}" Margin="0,6,0,8" MaxLength="40"
+                                         AutomationProperties.Name="{ui:Tr 'Refresh shortcut', 'Refresh shortcut'}" />
+                                <TextBlock Style="{StaticResource Caption}" Text="{ui:Tr 'Example: Ctrl+Alt+B. Leave blank to disable.', 'Example: Ctrl+Alt+B. Leave blank to disable.'}" TextWrapping="Wrap" />
+                                <Button x:Name="SaveHotkeysButton" Style="{StaticResource OutlineButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Content="{ui:Tr 'Save', 'Save'}" />
+                                <TextBlock x:Name="HotkeyStatus" Style="{StaticResource Caption}" Foreground="{DynamicResource Level.Alert}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="updates" Text="{ui:Tr 'Updates', 'Updates'}" Margin="8,16,0,6" />
+                        <Border Style="{StaticResource Group}">
+                            <DockPanel Margin="14,12">
+                                <ToggleButton x:Name="AutoUpdatesSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
+                                <TextBlock Text="{ui:Tr 'Automatically check for updates', 'Automatically check for updates'}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
+                        </Border>
                         <!-- Camada de seguranca (mostra aprovada em 2026-11-12): corta toda pergunta ao aparelho. -->
                         <TextBlock Style="{StaticResource GroupLabel}" Tag="reading" Text="{ui:Tr 'Leitura', 'Reading'}" Margin="8,16,0,6" />
                         <Border Style="{StaticResource Group}">
-                            <DockPanel Margin="14,12">
-                                <ToggleButton x:Name="ListenOnlySwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="{ui:Tr 'Só escutar', 'Listen only'}" />
-                                <StackPanel>
-                                    <TextBlock Text="{ui:Tr 'Só escutar', 'Listen only'}" />
-                                    <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Text="{ui:Tr 'Nenhuma pergunta é enviada aos aparelhos. Marcas que dependem de pergunta ficam sem bateria.', 'No question is sent to devices. Brands that depend on a question show no battery.'}" />
+                            <StackPanel>
+                                <StackPanel Margin="14,12">
+                                    <TextBlock Text="{ui:Tr 'Atualizar a bateria sozinho', 'Refresh the battery automatically'}" />
+                                    <ComboBox x:Name="AutoReadChoice" Style="{StaticResource SettingsChoice}" SelectedValuePath="Tag" Margin="0,6,0,6"
+                                              AutomationProperties.Name="{ui:Tr 'Atualizar a bateria sozinho', 'Refresh the battery automatically'}">
+                                        <ComboBoxItem Tag="0" Content="{ui:Tr 'Desligado', 'Off'}" />
+                                        <ComboBoxItem Tag="1" Content="{ui:Tr 'A cada minuto', 'Every minute'}" />
+                                        <ComboBoxItem Tag="5" Content="{ui:Tr 'A cada 5 minutos', 'Every 5 minutes'}" />
+                                        <ComboBoxItem Tag="15" Content="{ui:Tr 'A cada 15 minutos', 'Every 15 minutes'}" />
+                                        <ComboBoxItem Tag="30" Content="{ui:Tr 'A cada 30 minutos', 'Every 30 minutes'}" />
+                                    </ComboBox>
+                                    <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                               Text="{ui:Tr 'Só pergunta a bateria dos aparelhos que já aparecem na lista. Pausa em jogos e em tela cheia.', 'Only asks devices already on the list for their battery. Pauses in games and full screen.'}" />
                                 </StackPanel>
-                            </DockPanel>
+                                <Border Style="{StaticResource Rule}" />
+                                <DockPanel Margin="14,12">
+                                    <ToggleButton x:Name="ListenOnlySwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="{ui:Tr 'Só escutar', 'Listen only'}" />
+                                    <StackPanel>
+                                        <TextBlock Text="{ui:Tr 'Só escutar', 'Listen only'}" />
+                                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Text="{ui:Tr 'Nenhuma pergunta é enviada aos aparelhos. Marcas que dependem de pergunta ficam sem bateria.', 'No question is sent to devices. Brands that depend on a question show no battery.'}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </StackPanel>
                         </Border>
-
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="performance" Text="{ui:Tr 'Performance', 'Performance'}" Margin="8,16,0,6" />
+                        <Border Style="{StaticResource Group}" Padding="14,12">
+                            <StackPanel>
+                                <TextBlock Text="{ui:Tr 'Bluetooth battery refresh', 'Bluetooth battery refresh'}" />
+                                <ComboBox x:Name="PollingModeChoice" Style="{StaticResource SettingsChoice}" SelectedValuePath="Tag" Margin="0,6,0,6">
+                                    <ComboBoxItem Tag="performance" Content="{ui:Tr 'Performance (180 seconds)', 'Performance (180 seconds)'}" />
+                                    <ComboBoxItem Tag="balanced" Content="{ui:Tr 'Balanced (60 seconds)', 'Balanced (60 seconds)'}" />
+                                    <ComboBoxItem Tag="fast" Content="{ui:Tr 'Fast (30 seconds)', 'Fast (30 seconds)'}" />
+                                    <ComboBoxItem Tag="custom" Content="{ui:Tr 'Custom interval', 'Custom interval'}" />
+                                </ComboBox>
+                                <TextBlock x:Name="PollingIntervalText" Style="{StaticResource Caption}" />
+                                <Slider x:Name="PollingIntervalSlider" Style="{StaticResource AccentSlider}" Minimum="15" Maximum="600"
+                                        TickFrequency="5" IsSnapToTickEnabled="True" />
+                                <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                           Text="{ui:Tr 'Only changes how often Ohm reads the battery level cached by Windows. Device connection events still update separately.', 'Only changes how often Ohm reads the battery level cached by Windows. Device connection events still update separately.'}" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="diagnostics" Text="{ui:Tr 'Diagnostics', 'Diagnostics'}" Margin="8,16,0,6" />
+                        <Border Style="{StaticResource Group}">
+                            <Button x:Name="DiagnosticsButton" Style="{StaticResource FlatRow}" Padding="14,12">
+                                <DockPanel>
+                                    <Viewbox DockPanel.Dock="Right" Width="14" Height="14">
+                                        <Path Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.ChevronRight}" Stroke="{DynamicResource Text.Tertiary}" />
+                                    </Viewbox>
+                                    <TextBlock Text="{ui:Tr 'Device diagnostics', 'Device diagnostics'}" TextWrapping="Wrap" />
+                                </DockPanel>
+                            </Button>
+                        </Border>
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="backup" Text="{ui:Tr 'Backup', 'Backup'}" Margin="8,16,0,6" />
+                        <Border Style="{StaticResource Group}">
+                            <StackPanel>
+                                <Button x:Name="ExportSettingsButton" Style="{StaticResource FlatRow}" Padding="14,12">
+                                    <DockPanel>
+                                        <Viewbox DockPanel.Dock="Right" Width="14" Height="14">
+                                            <Path Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.ChevronRight}" Stroke="{DynamicResource Text.Tertiary}" />
+                                        </Viewbox>
+                                        <TextBlock Text="{ui:Tr 'Export settings', 'Export settings'}" TextWrapping="Wrap" />
+                                    </DockPanel>
+                                </Button>
+                                <Border Style="{StaticResource Rule}" />
+                                <Button x:Name="ImportSettingsButton" Style="{StaticResource FlatRow}" Padding="14,12">
+                                    <DockPanel>
+                                        <Viewbox DockPanel.Dock="Right" Width="14" Height="14">
+                                            <Path Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.ChevronRight}" Stroke="{DynamicResource Text.Tertiary}" />
+                                        </Viewbox>
+                                        <TextBlock Text="{ui:Tr 'Import settings', 'Import settings'}" TextWrapping="Wrap" />
+                                    </DockPanel>
+                                </Button>
+                                <Border Style="{StaticResource Rule}" />
+                                <Button x:Name="ResetSettingsButton" Style="{StaticResource FlatRow}" Padding="14,12">
+                                    <DockPanel>
+                                        <Viewbox DockPanel.Dock="Right" Width="14" Height="14">
+                                            <Path Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.ChevronRight}" Stroke="{DynamicResource Text.Tertiary}" />
+                                        </Viewbox>
+                                        <TextBlock Text="{ui:Tr 'Restore default settings', 'Restore default settings'}" TextWrapping="Wrap" />
+                                    </DockPanel>
+                                </Button>
+                            </StackPanel>
+                        </Border>
                         <TextBlock Style="{StaticResource GroupLabel}" Tag="advanced" Text="{ui:Tr 'Avançado', 'Advanced'}" Margin="8,16,0,6" />
                         <Button x:Name="SendDeviceButton" Style="{StaticResource FlatRow}" Padding="0">
                             <Border Style="{StaticResource Group}" Padding="14,12">
@@ -1090,8 +1165,7 @@
                                 </DockPanel>
                             </Border>
                         </Button>
-
-                        <TextBlock Style="{StaticResource GroupLabel}" Tag="about" Text="{ui:Tr 'Sobre', 'About'}" />
+                        <TextBlock Style="{StaticResource GroupLabel}" Tag="about" Text="{ui:Tr 'Sobre', 'About'}" Margin="8,16,0,6" />
                         <Button x:Name="AboutButton" Style="{StaticResource FlatRow}" Padding="0" Margin="0,2,0,0">
                             <Border Style="{StaticResource Group}" Padding="14,12">
                                 <DockPanel>
@@ -1108,6 +1182,8 @@
                                 </DockPanel>
                             </Border>
                         </Button>
+                        <Button x:Name="ResetSettingsCategoryButton" Style="{StaticResource OutlineButton}" HorizontalAlignment="Left" Margin="0,16,0,4"
+                                Content="{ui:Tr 'Voltar esta página ao padrão', 'Reset this page'}" Visibility="Collapsed" />
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>
@@ -1165,10 +1241,6 @@
                 <!-- Rodape -->
                 <Border DockPanel.Dock="Bottom" Margin="0,8,0,0" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}" Padding="16,10,16,12">
                     <DockPanel>
-                        <StackPanel x:Name="LiveLegend" DockPanel.Dock="Right" Orientation="Horizontal">
-                            <Ellipse Width="6" Height="6" Fill="{DynamicResource Accent}" Margin="0,1,5,0" VerticalAlignment="Center" />
-                            <TextBlock Style="{StaticResource Caption}" Text="{ui:Tr 'atualiza sozinho', 'updates by itself'}" />
-                        </StackPanel>
                         <TextBlock x:Name="FooterText" Style="{StaticResource Caption}" />
                     </DockPanel>
                 </Border>
@@ -1195,10 +1267,10 @@
                             </Button>
                         </StackPanel>
 
-                        <ItemsControl x:Name="ConsentRows" Margin="8,0" ItemTemplate="{StaticResource ConsentRow}" />
-                        <ItemsControl x:Name="Rows" Margin="10,0" ItemTemplate="{StaticResource DeviceRow}" />
+                        <ItemsControl x:Name="ConsentRows" Margin="14,0,19,0" ItemTemplate="{StaticResource ConsentRow}" />
+                        <ItemsControl x:Name="Rows" Margin="14,0,12,0" ItemTemplate="{StaticResource DeviceRow}" />
 
-                        <StackPanel x:Name="OthersBlock" Margin="8,8,8,0">
+                        <StackPanel x:Name="OthersBlock" Margin="8,4,8,0">
                             <Grid>
                             <Button x:Name="OthersToggle" AutomationProperties.Name="{ui:Tr 'Outros', 'Others'}" Style="{StaticResource FlatRow}" Height="36" Padding="12,0">
                                 <DockPanel VerticalAlignment="Center">

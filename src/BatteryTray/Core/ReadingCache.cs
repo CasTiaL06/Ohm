@@ -24,6 +24,7 @@ public sealed class ReadingCache
 {
     private readonly Dictionary<string, CachedReading> _items = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _gate = new();
+    private bool _changed;
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
@@ -47,6 +48,7 @@ public sealed class ReadingCache
                 Charging = reading.Status == ReadingStatus.Charging,
                 TimestampUtc = reading.EffectiveObservedUtc,
             };
+            _changed = true;
         }
     }
 
@@ -72,6 +74,13 @@ public sealed class ReadingCache
     /// <summary>False no OhmScan: o PC do amigo nao ganha pasta do Ohm nem cache (revisao de 2026-11-12).</summary>
     public bool Persist { get; init; } = true;
 
+    /// <summary>For the exit: keeps values that arrived after the last full read.</summary>
+    public void SaveIfChanged()
+    {
+        lock (_gate) if (!_changed) return;
+        Save();
+    }
+
     public void Save()
     {
         if (!Persist) return;
@@ -79,7 +88,11 @@ public sealed class ReadingCache
         {
             AppPaths.EnsureDir();
             Dictionary<string, CachedReading> snapshot;
-            lock (_gate) snapshot = new Dictionary<string, CachedReading>(_items);
+            lock (_gate)
+            {
+                snapshot = new Dictionary<string, CachedReading>(_items);
+                _changed = false;
+            }
             AppPaths.WriteAtomic(AppPaths.StateFile, JsonSerializer.Serialize(snapshot, Options));
         }
         catch (Exception ex) { Log.Error("ReadingCache.Save", ex); }

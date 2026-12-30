@@ -3,12 +3,14 @@
 Bu listedeki hiçbir madde CI veya statik incelemeyle doğrulanmış sayılmaz. Sonuçları (geçti/kaldı + not) not edin. Görev çubuğu için önce `docs/TANILAMA-TR.md` ile tanılamayı açın.
 
 ## Görev çubuğu göstergesi (temiz kullanıcı hesabında veya ayar dosyası silinmiş)
-- [ ] İlk açılışta gösterge **kapalı** (Ayarlar → Görev çubuğu göstergesi).
+- [ ] İlk açılışta gösterge **kapalı** (Ayarlar → Pil göstergeleri → Görev çubuğu göstergesi).
 - [ ] Açınca gösterge ilk görününce saatin üstünde değil, görev çubuğunun içinde.
 - [ ] Sağda yer varken gizli simgeler okunun hemen solunda; hiçbir uygulama açıp kapatmadan 5 dakika boyunca taraf değiştirmiyor.
-- [ ] Sağ taraf gerçekten dolunca (çok pencere aç) sola, hava durumunun yanına geçiyor; yer açılınca (~birkaç saniye sonra) sağa dönüyor.
+- [ ] Sağ taraf gerçekten dolunca (çok pencere aç) tam boy olarak Başlat düğmesinin hemen soluna geçiyor; yer açılınca birkaç saniye içinde sağa dönüyor. Görev çubuğu sola yaslıyken sağda kalıp daralıyor.
 - [ ] Tray'den panel aç/kapat, pil yüzdesine tıkla, tarayıcıya geç: gösterge kaybolmuyor/yanıp sönmüyor.
-- [ ] Win+Tab, Alt+Tab, görev çubuğu önizlemeleri, sanal masaüstü geçişi: gösterge geri geliyor.
+- [ ] Win+Tab, Alt+Tab, görev çubuğu önizlemeleri, sanal masaüstü geçişi: gösterge geri geliyor. (Başlat menüsü ve hızlı ayarlar açıkken görünmemesi bilinen bir Windows sınırıdır, hata değildir.)
+- [ ] Tam ekran oyundan masaüstüne 15-20 kez hızlı Alt+Tab: gösterge en geç 1,5 saniyede geri geliyor, oyunun üstünde hiç görünmüyor.
+- [ ] Tam ekran videonun üstündeki küçük bir pencereye tıklayınca gösterge gizli kalıyor, videodan çıkınca geri geliyor.
 - [ ] Explorer'ı yeniden başlat (Görev Yöneticisi → Windows Gezgini → Yeniden başlat): gösterge doğru yerde dönüyor.
 - [ ] Sorun olursa `Taskbar` günlüğünü kaydet (`TANILAMA-TR.md`, bölüm 3).
 

@@ -13,6 +13,18 @@ internal static class FullscreenRule
 }
 
 /// <summary>
+/// Screenshot tools cover the whole monitor while the person picks an area. That is not a game or a video: hiding for it
+/// removed the taskbar indicator from the very screenshot being taken (measured with Snipping Tool, 2026-12-22).
+/// </summary>
+internal static class CaptureTools
+{
+    private static readonly HashSet<string> Names = new(StringComparer.OrdinalIgnoreCase)
+        { "SnippingTool", "ScreenClippingHost", "ScreenSketch", "ShareX", "Greenshot", "Lightshot", "flameshot", "PicPick" };
+
+    public static bool Contains(string processName) => Names.Contains(processName);
+}
+
+/// <summary>
 /// After fullscreen the tray may have changed (a 28 px jump was reported when the strip came back at the old place and
 /// then moved). The strip waits for one fresh layout before it shows again, but never longer than 1.5 s.
 /// </summary>

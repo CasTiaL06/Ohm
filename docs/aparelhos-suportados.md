@@ -32,13 +32,16 @@ quer dizer que cada consulta do protocolo é enviada uma vez por leitura (veja o
 | ATK A9 Ultra V2 | receptor 8K NANO `373B:11FE` | pergunta | Percentual confirmado no aparelho real. Mouse dormindo não responde; mexa nele e a próxima leitura pega |
 | ATK 1K DONGLE-PAW (`373B:10F0`) | dongle | pergunta | Uma consulta de bateria por leitura, independente do ATK HUB. O receptor pode indicar carregamento mesmo sem cabo |
 | ATK Mercury I / M1 (`373B:107C`) | dongle | pergunta | Receptor `0005`, fone `0007`. Três consultas conferem versão, estrutura e percentual. Estado de carregamento pendente |
+| SteelSeries Arctis Nova 5 | dongle `1038:2232` | pergunta, escuta | Uma pergunta de bateria por leitura. No intervalo o fone avisa sozinho o percentual, o cabo de carga e quando liga ou desliga |
+| VXE R1 PRO MAX | receptor `3554:F58A` | pergunta | Informa em passos de 5%. Não responde depois de uns 10 s parado; o Ohm pergunta de novo quando o ponteiro se move |
 
 ### Leitura dos aparelhos ATK conferidos
 
 As consultas seguem as permissões de marca, o modo **Só escutar** e o limite
 global de perguntas do Ohm. Autorize a marca ATK quando o aplicativo solicitar.
 Os providers são acionados na abertura do Ohm, em **Atualizar** e na chegada
-USB do receptor. A leitura de um receptor já conectado depende de **Atualizar**.
+USB do receptor. Um aparelho que já está na lista também é lido pela atualização
+automática.
 
 - O mouse `373B:10F0` usa a coleção `FF10/1`, entrada de 65 bytes e feature
   de 9 bytes. Envia `00 82 00 00 00 00 00 00 00` uma vez e aguarda até três
@@ -68,7 +71,6 @@ uma captura mostrando o Joule lendo no próprio PC (novembro de 2026).
 | Mouses Logitech no LIGHTSPEED (PRO X 2 e outros) | receptor LIGHTSPEED |
 | Logitech MX Master 2S | receptor Unifying |
 | SteelSeries Arctis 1 Wireless e Arctis 7 | dongle |
-| VXE R1 Pro Max | receptor `3554:F58A` |
 | VGN IO Aurora e Aurora Pro 8K | receptores `3554:FB08` e `3554:FB40` |
 | AULA AU75 | receptor `3554:FA09` (o mesmo do F75) |
 | Razer Basilisk V3 Pro 35K | dongle `1532:00CD` |
@@ -87,7 +89,7 @@ uma captura mostrando o Joule lendo no próprio PC (novembro de 2026).
 |---|---|---|
 | Logitech | Aparelhos nos receptores Unifying, Bolt, Lightspeed e Nano; fones G533, G535, G633, G635, G733, G933, G935, G PRO, PRO X | pergunta (HID++ 2.0) |
 | Razer | 71 mouses pelo dongle e no cabo, 13 teclados sem fio, fone Nari | pergunta (relatório de feature) |
-| SteelSeries | Arctis 1, 7, 7+, Nova 3P / 5 / 7 / Pro, GameBuds; Aerox 3 / 5 / 9, Prime, Rival 3, Rival 650 | pergunta |
+| SteelSeries | Arctis 1, 7, 7+, Nova 3P / 7 / Pro, GameBuds; Aerox 3 / 5 / 9, Prime, Rival 3, Rival 650 | pergunta |
 | HyperX | Cloud II Wireless, Cloud Alpha Wireless, Cloud Alpha 2 Wireless, Cloud Flight; Pulsefire Dart | pergunta |
 | Corsair | 22 mouses e teclados pelo dongle Slipstream; Void, Void Wireless V2, HS80 Max, Virtuoso Max, Virtuoso XT / SE | pergunta (só leitura) |
 | Attack Shark | X6, X11, X11 SE, Delux M600 Pro no mesmo receptor do R1 | escuta |
@@ -102,6 +104,35 @@ uma captura mostrando o Joule lendo no próprio PC (novembro de 2026).
 | Lingbao | M5 Pro (receptor GearHub-V5; também o teclado pareado) | pergunta |
 | Bytech, Motospeed X6, mouses Keychron | | pergunta |
 | Incott | receptor e cabo | escuta |
+
+## Estado de carga
+
+O tempo restante ("cerca de 15 h restantes") e o lembrete de tirar do cabo
+precisam saber se o aparelho está carregando. Há dois jeitos:
+
+- **O aparelho diz.** Logitech, Razer, HyperX, DualSense, DualShock 4;
+  SteelSeries Arctis 7+, Nova 3P / 3X, Nova 5, Nova 7, Nova Pro Wireless e os
+  mouses sem fio Aerox, Prime e Rival; Corsair Void e Virtuoso XT / SE; mouses
+  do protocolo Compx (ATK, VXE, VGN, Pulsar, Dareu e outros); Attack Shark,
+  AULA F75, AJAZZ NJ07 / NJ08, K-Snake / Noir, G-Wolves, Lamzu e família,
+  Motospeed X6, Keychron, Incott.
+- **O Ohm se guia pelo percentual.** Aparelhos Bluetooth; receptores Slipstream
+  e V2 da Corsair; SteelSeries Arctis 1, Arctis 7 e GameBuds; Rapoo; Razer
+  BlackShark V3 e Nari; ATK Mercury; Bytech; o receptor GearHub-V5. Um nível
+  que sobe com clareza conta como carga. Um salto só não conta, porque a
+  bateria pode ter sido carregada em outro lugar. Por isso o lembrete pode
+  chegar alguns pontos depois, e não há aviso de "carregando" nem de "parou de
+  carregar".
+
+O que não funciona:
+
+- Controles Xbox e outros XInput só dão uma faixa: sem tempo restante e sem
+  lembrete.
+- Attack Shark R1 e família, AULA F75 e HyperX Cloud Flight não dão percentual
+  no cabo: há tempo restante, mas não lembrete. Alguns Logitech mais antigos
+  podem fazer o mesmo.
+- Um fone Bluetooth que desliga enquanto carrega não pode ser visto nesse
+  tempo.
 
 ## O que falta
 

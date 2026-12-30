@@ -41,7 +41,6 @@ public static class Known
         ["291D:385D"] = L.T("Pelo dongle não há bateria (firmware 0004 do receptor); pelo Bluetooth o Windows informa.", "No battery through the dongle (receiver firmware 0004); over Bluetooth, Windows reports it."),
         ["2DC8:310A"] = L.T("Pelo dongle não há caminho: o XInput informa \"com fio\" falso. Pelo Bluetooth o Windows informa.", "No path through the dongle: XInput falsely reports \"wired\". Over Bluetooth, Windows reports it."),
         ["04CA:00BD"] = L.T("Sem caminho de bateria por este receptor: o teclado só responde a um comando que ninguém documentou.", "No battery path through this receiver: the keyboard only answers a command nobody has documented."),
-        ["0951:16B7"] = L.T("Teclado com fio, sem bateria.", "Wired keyboard, no battery."),
     };
 
     /// <summary>Tipo por VID:PID, para o icone. O que nao estiver aqui cai na inferencia por usage.</summary>
@@ -76,6 +75,18 @@ public static class Known
     public static DeviceKind Kind(ushort vid, ushort pid) =>
         Kinds.TryGetValue(Id(vid, pid), out var k) ? k : DeviceKind.Generic;
 
+    private static readonly string[] Microphones = ["QuadCast", "SoloCast", "DuoCast", "Microphone"];
+
+    /// <summary>Models that only exist with a cable, or parts of the computer: "not supported yet" would promise a battery that is not there.</summary>
+    public static string? NoBatteryReason(ushort vid, ushort pid, string name)
+    {
+        bool Has(string part) => name.Contains(part, StringComparison.OrdinalIgnoreCase);
+        if (Id(vid, pid) == "0951:16B7" || Has("Apex 3 TKL") || Has("QuadCast") || Has("SoloCast"))
+            return L.T("Aparelho com fio, sem bateria.", "Wired device, no battery.");
+        if (Has("USBHID-LED")) return L.T("Controlador de luzes, sem bateria.", "Lighting controller, no battery.");
+        return null;
+    }
+
     /// <summary>
     /// Tipo de um HID desconhecido pelas colecoes que ele declara. Mouse e
     /// teclado sao as usages reservadas do sistema (0x01/0x02, 0x01/0x06);
@@ -85,6 +96,7 @@ public static class Known
     public static DeviceKind KindFromUsages(IEnumerable<(ushort Page, ushort Usage)> usages, string? product = null)
     {
         if (product?.Contains("Apex 3 TKL", StringComparison.OrdinalIgnoreCase) == true) return DeviceKind.Keyboard;
+        if (product is not null && Microphones.Any(m => product.Contains(m, StringComparison.OrdinalIgnoreCase))) return DeviceKind.Microphone;
         var set = usages.ToHashSet();
         if (set.Contains((0x01, 0x04)) || set.Contains((0x01, 0x05))) return DeviceKind.Gamepad;
         if (set.Any(u => u.Page == 0x0B)) return DeviceKind.Headset;
@@ -99,15 +111,27 @@ public static class Known
     /// (major 0x04 audio, 0x05 periferico com subtipo); no BLE essa propriedade
     /// nao existe e sobra o nome que o aparelho anuncia.
     /// </summary>
+    /// <remarks>
+    /// Earbuds announce themselves as a headset and many speakers do too, so for sound the name is
+    /// asked first and the class decides the rest. Without a clear name, earbuds stay a headset.
+    /// </remarks>
     public static DeviceKind BluetoothKind(uint? classOfDevice, string name)
     {
         if (classOfDevice is uint cod and not 0)
         {
             uint major = (cod >> 8) & 0x1F;
             uint minor = (cod >> 2) & 0x3F;
-            if (major == 0x04) return DeviceKind.Headset;
+            if (major == 0x02) return DeviceKind.Phone;
+            if (major == 0x04) return SoundKind(name) ?? minor switch
+            {
+                0x04 => DeviceKind.Microphone,
+                0x05 or 0x07 or 0x0A => DeviceKind.Speaker, // loudspeaker, portable audio, hi-fi
+                _ => DeviceKind.Headset,
+            };
+            if (major == 0x07 && minor == 0x01) return DeviceKind.Watch;
             if (major == 0x05)
             {
+                if ((minor & 0x0F) == 0x07) return DeviceKind.Pen;
                 if ((minor & 0x0F) is 0x01 or 0x02) return DeviceKind.Gamepad;
                 if ((minor & 0x20) != 0) return DeviceKind.Mouse;
                 if ((minor & 0x10) != 0) return DeviceKind.Keyboard;
@@ -118,8 +142,24 @@ public static class Known
         if (n.Contains("mouse")) return DeviceKind.Mouse;
         if (n.Contains("keyboard") || n.Contains("teclado")) return DeviceKind.Keyboard;
         if (n.Contains("controller") || n.Contains("gamepad") || n.Contains("8bitdo") || n.Contains("dualsense")) return DeviceKind.Gamepad;
-        if (n.Contains("buds") || n.Contains("headset") || n.Contains("headphone") || n.Contains("earbud") || n.Contains("fone")) return DeviceKind.Headset;
+        if (SoundKind(name) is { } sound) return sound;
+        // Whole words only: "phone" is also in "headphone" and "pen" in "open".
+        var words = n.Split([' ', '-', '_', '(', ')', '\'', '’'], StringSplitOptions.RemoveEmptyEntries);
+        if (words.Any(w => w is "phone" or "iphone" or "smartphone")) return DeviceKind.Phone;
+        if (n.Contains("smartwatch") || words.Any(w => w is "watch" or "watch4" or "watch5" or "watch6" or "watch7" or "watch8")) return DeviceKind.Watch;
+        if (words.Any(w => w is "pen" or "stylus" or "pencil")) return DeviceKind.Pen;
         return DeviceKind.Generic;
+    }
+
+    /// <summary>What the name says about a sound device; null when it says nothing.</summary>
+    private static DeviceKind? SoundKind(string name)
+    {
+        string n = name.ToLowerInvariant();
+        if (n.Contains("buds") || n.Contains("earbud") || n.Contains("earphone") || n.StartsWith("wf-") ||
+            (n.Contains("airpods") && !n.Contains("max"))) return DeviceKind.Earbuds;
+        if (n.Contains("headset") || n.Contains("headphone") || n.Contains("airpods")) return DeviceKind.Headset;
+        if (n.Contains("speaker") || n.Contains("soundbar") || n.Contains("hoparlör") || n.Contains("boombox") || n.Contains("caixa de som")) return DeviceKind.Speaker;
+        return n.Contains("fone") ? DeviceKind.Headset : null;
     }
 
     public static string Origin(ushort vid, ushort pid) =>

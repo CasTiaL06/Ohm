@@ -44,12 +44,8 @@ internal sealed class TrayHoverCard : Window
         foreach (var row in rows.Take(3))
         {
             var line = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
-            string value = row.ValueKind switch
-            {
-                ValueKind.Percent => L.Code == "tr" ? $"%{row.Percent}" : $"{row.Percent}%",
-                ValueKind.Band => row.BandLabel,
-                _ => L.T("no cabo", "wired"),
-            };
+            string value = PanelView.ValueText(row);
+
             var reading = new TextBlock { Text = row.IsCharging ? $"⚡ {value}" : value, Margin = new Thickness(8, 0, 0, 0),
                 FontWeight = FontWeights.SemiBold };
             reading.SetResourceReference(TextBlock.ForegroundProperty,

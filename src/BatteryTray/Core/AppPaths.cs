@@ -2,6 +2,7 @@
 
 public static class AppPaths
 {
+    public const string TestDirKey = "Ohm.TestDataDir";
     public static string DataDir { get; } = ResolveDataDir();
 
     /// <summary>
@@ -16,6 +17,8 @@ public static class AppPaths
     /// </summary>
     private static string ResolveDataDir()
     {
+        // Set only from inside the process, by the UI smoke test, before anything reads this property.
+        if (AppContext.GetData(TestDirKey) is string testDir) return Path.GetFullPath(testDir);
         if (Ui.AppInfo.IsPortable) return PortableDir(Environment.ProcessPath);
         string? local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
@@ -100,6 +103,10 @@ public static class AppPaths
     public static string StateFile => Path.Combine(DataDir, "state.json");
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");
     public static string LogFile => Path.Combine(DataDir, "ohm.log");
+
+    /// <summary>Where a file that cannot be read is kept: settings.json becomes settings.unreadable-20261224-160300.json.</summary>
+    internal static string Aside(string path) =>
+        Path.Combine(Path.GetDirectoryName(path)!, $"{Path.GetFileNameWithoutExtension(path)}.unreadable-{DateTime.Now:yyyyMMdd-HHmmss}{Path.GetExtension(path)}");
 
     public static void EnsureDir()
     {

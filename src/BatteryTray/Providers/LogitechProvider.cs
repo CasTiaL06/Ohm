@@ -257,8 +257,8 @@ public sealed class LogitechProvider : IStandaloneProvider
     internal static BatteryReading ParseUnified(byte[] d)
     {
         if (d.Length < 3) return BatteryReading.NoData(L.T("resposta curta", "short reply"));
-        string? charge = d[2] switch { 1 or 2 => L.T("carregando", "charging"), 3 => L.T("carga completa", "fully charged"), _ => null };
-        if (d[0] is > 0 and <= 100) return BatteryReading.Percentage(d[0], chargeText: charge);
+        PlugState? state = d[2] switch { 0 => PlugState.Unplugged, 1 or 2 => PlugState.Charging, 3 => PlugState.Full, _ => null }; // 4 = charging error
+        if (d[0] is > 0 and <= 100) return BatteryReading.WithPlugState(d[0], state);
 
         string? level = (d[1] & 0x0F) switch
         {
@@ -276,24 +276,26 @@ public sealed class LogitechProvider : IStandaloneProvider
     {
         if (d.Length < 3) return BatteryReading.NoData(L.T("resposta curta", "short reply"));
         if (d[0] is 0 or > 100) return BatteryReading.NoData(L.T("o aparelho nao informou o nivel", "the device didn’t report its level"));
-        string? charge = d[2] switch { 1 or 2 or 4 => L.T("carregando", "charging"), 3 => L.T("carga completa", "fully charged"), _ => null };
-        return BatteryReading.Percentage(d[0], chargeText: charge);
+        PlugState? state = d[2] switch { 0 => PlugState.Unplugged, 1 or 2 or 4 => PlugState.Charging, 3 => PlugState.Full, _ => null }; // 5..7 = errors
+        return BatteryReading.WithPlugState(d[0], state);
     }
 
-    /// <summary>0x1001, funcao 0: [0..1] milivolts (big-endian), [2] flags (bit 7 = carregando).</summary>
+    /// <summary>0x1001, funcao 0: [0..1] milivolts (big-endian), [2] flags (bit 7 = no cabo; ai os bits 0..2: 0 carregando, 1 cheia).</summary>
     internal static BatteryReading ParseVoltage(byte[] d)
     {
         if (d.Length < 3) return BatteryReading.NoData(L.T("resposta curta", "short reply"));
         int mv = (d[0] << 8) | d[1];
         if (mv is < 3000 or > 4500) return BatteryReading.NoData(L.T($"tensao fora da faixa ({mv} mV)", $"voltage out of range ({mv} mV)"));
-        string? charge = (d[2] & 0x80) == 0 ? null : (d[2] & 0x03) == 1 ? L.T("carga completa", "fully charged") : L.T("carregando", "charging");
-        return BatteryReading.Percentage(PercentFromMillivolts(mv), L.T("estimado pela tensao", "estimated from voltage"), chargeText: charge);
+        PlugState? state = (d[2] & 0x80) == 0 ? PlugState.Unplugged
+            : (d[2] & 0x07) switch { 0 => PlugState.Charging, 1 => PlugState.Full, _ => null };
+        return BatteryReading.WithPlugState(PercentFromMillivolts(mv), state, L.T("estimado pela tensao", "estimated from voltage"));
     }
 
     // ---------------- fones (HeadsetControl, lib/devices/logitech_*.hpp) ----------------
     // Fone Logitech fala HID++ direto (indice FF), com o indice da feature de
-    // bateria ja conhecido por modelo. A resposta e' a tensao: [4..5] mV, [6] = 3
-    // carregando; [2] = FF e' fone desligado. A curva de cada modelo e' a do
+    // bateria ja conhecido por modelo. A resposta e' a tensao: [4..5] mV, [6] = 1 em
+    // uso, 3 carregando, 7 cheia no cabo (feature 1F20 no driver hid-logitech-hidpp
+    // do Linux); [2] = FF e' fone desligado. A curva de cada modelo e' a do
     // HeadsetControl (pontos medidos; aqui ligados por reta, la por spline).
 
     private sealed record Headset(string Name, byte Index, byte FnSw, ushort Page, ushort Usage, (int Mv, int Pct)[] Curve);
@@ -364,7 +366,8 @@ public sealed class LogitechProvider : IStandaloneProvider
         if (r[2] is 0xFF or 0x8F) return null;
         int mv = (r[4] << 8) | r[5];
         if (mv < curve[^1].Mv || mv > 4500) return null;
-        return BatteryReading.Percentage(Interpolate(mv, curve), L.T("estimado pela tensão", "estimated from voltage"), chargeText: r[6] == 0x03 ? L.T("carregando", "charging") : null);
+        PlugState? state = r[6] switch { 0x01 => PlugState.Unplugged, 0x03 => PlugState.Charging, 0x07 => PlugState.Full, _ => null };
+        return BatteryReading.WithPlugState(Interpolate(mv, curve), state, L.T("estimado pela tensão", "estimated from voltage"));
     }
 
     internal static int Interpolate(int mv, (int Mv, int Pct)[] curve)

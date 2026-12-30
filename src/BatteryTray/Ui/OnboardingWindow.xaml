@@ -151,8 +151,8 @@
                             <Viewbox Width="18" Height="18"><Path Style="{StaticResource IconGlyph}" Data="{x:Static ui:Icons.Refresh}" Stroke="{DynamicResource Text.Secondary}" /></Viewbox>
                         </Border>
                         <StackPanel>
-                            <TextBlock Style="{StaticResource PointTitle}" Text="{ui:Tr 'Só quando você pede', 'Only when you ask'}" />
-                            <TextBlock Style="{StaticResource Caption}" Text="{ui:Tr 'Ao abrir o Ohm, ao ligar o computador e no botão Atualizar, o destacado no painel. Ele não fica perguntando sem parar.', 'When Ohm opens, when the computer starts, and with the Refresh button, the one highlighted in the panel. It never keeps asking nonstop.'}" />
+                            <TextBlock Style="{StaticResource PointTitle}" Text="{ui:Tr 'De tempos em tempos', 'Every few minutes'}" />
+                            <TextBlock Style="{StaticResource Caption}" Text="{ui:Tr 'Ao abrir o Ohm, no botão Atualizar e a cada 5 minutos. O intervalo muda em Configurações, Avançado. Em jogos ele espera.', 'When Ohm opens, with the Refresh button and every 5 minutes. Change the interval in Settings, Advanced. It waits during games.'}" />
                         </StackPanel>
                     </DockPanel>
                     <DockPanel Style="{StaticResource Point}">

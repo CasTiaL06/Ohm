@@ -74,7 +74,9 @@ public class WizardWindow : Window
         MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed && e.OriginalSource is not TextBox) DragMove(); };
 
         SourceInitialized += (_, _) => { if (!layered) Native.KeepBackdropActive(this); else _blur = BlurUnderlay.Attach(this); ApplyTheme(); };
-        Loaded += (_, _) => { PlaceBesidePanel(); Enter(); Go(0); Activate(); };
+        // O Loaded pode chegar no meio do Show (ShowOnPrimary cria e move a janela antes), quando IsVisible ja e' true mas
+        // Activate ainda lanca: ativa so depois que o Show terminou.
+        Loaded += (_, _) => { PlaceBesidePanel(); Enter(); Go(0); Dispatcher.BeginInvoke(() => { if (IsVisible) Activate(); }); };
         Theme.Changed += OnThemeChanged;
         Closed += (_, _) => Theme.Changed -= OnThemeChanged;
     }

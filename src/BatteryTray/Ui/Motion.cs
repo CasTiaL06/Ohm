@@ -140,7 +140,11 @@ public static class Motion
     {
         if (d is not System.Windows.Controls.Primitives.ToggleButton tb || e.NewValue is not true) return;
         const double Travel = 20;
-        System.Windows.Shapes.Ellipse? Knob() => tb.Template?.FindName("Knob", tb) as System.Windows.Shapes.Ellipse;
+        System.Windows.Shapes.Ellipse? Knob()
+        {
+            tb.ApplyTemplate(); // on a hidden settings page Loaded comes before the template exists, and does not come again when it is shown
+            return tb.Template?.FindName("Knob", tb) as System.Windows.Shapes.Ellipse;
+        }
         TranslateTransform Move(System.Windows.Shapes.Ellipse k)
         {
             if (k.RenderTransform is TranslateTransform t) return t;

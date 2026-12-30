@@ -10,7 +10,8 @@ por horas. As regras abaixo existem por isso, e o código as impõe.
 
 | Regra | Onde |
 |---|---|
-| Ler só sob demanda: abrir o app, login do Windows, botão Atualizar e o Windows avisar que um aparelho conectou (uma leitura só desse aparelho, no máximo uma a cada 10 s). Sem loop, sem timer | `Core/ReadingService.cs` |
+| Ler só sob demanda (leitura completa): abrir o app, login do Windows, botão Atualizar e o Windows avisar que um aparelho conectou (uma leitura só desse aparelho, no máximo uma a cada 10 s). A leitura completa nunca roda em timer | `Core/ReadingService.cs` |
+| A leitura por tempo (a cada 5 minutos; 1, 15, 30 ou desligada nas Configurações) não varre nada: só relê aparelhos que já estão na lista com valor, com a pergunta normal de bateria. Quem não responde é perguntado menos vezes, até 15 minutos de intervalo. Um mouse que não respondeu recebe mais uma pergunta quando o ponteiro se move, com pelo menos 30 s de intervalo, que dobra a cada falha. Pausa em jogos e tela cheia e fica desligada com **Só escutar** | `Core/ReadingService.cs` (`ReadKnown`) |
 | Um handle aberto uma vez, leitura contínua, **um único** `CancelIoEx` no fim | `Interop/HidPassiveReader.cs` |
 | Nunca abrir as coleções de mouse (`0x01`/`0x02`) ou teclado (`0x01`/`0x06`) de sistema | `HidInventory.IsSystemReserved` |
 | Nunca leitura bloqueante em coleção sem relatório de entrada | `HidPassiveReader.Open` |
@@ -39,7 +40,7 @@ Windows guardou. Passar o mouse no widget nunca dispara leitura.
   fora de propósito.
 
 O mouse ATK 1K DONGLE-PAW usa uma consulta de bateria por feature, com
-resposta interrupt, por leitura sob demanda. O Mercury I / M1 usa três
+resposta interrupt, por leitura. O Mercury I / M1 usa três
 consultas sequenciais por leitura, com um envio e uma resposta por consulta.
 O provider verifica receptor `0005`, fone `0007` e o ponteiro da estrutura
 antes de ler quatro bytes da capacidade. Os endereços ficam fixos no provider.
@@ -51,8 +52,11 @@ com validação nos aparelhos. Os comandos e endereços estão documentados em
 
 - Sem telemetria, sem conta, sem servidor. O único acesso à internet é o
   atualizador consultando o GitHub Releases.
-- O Ohm grava só em `%LOCALAPPDATA%\Ohm\`: `settings.json`, `state.json`
-  (último valor de cada aparelho) e `joule.log`.
+- O Ohm grava só em `%LOCALAPPDATA%\Ohm\`: `settings.json` (um que não possa
+  ser lido fica guardado como `settings.unreadable-<data>.json`), `state.json`
+  (último valor de cada aparelho), `ohm.log` e, enquanto o histórico de bateria estiver
+  ligado (o padrão em instalações novas), `battery-history.json` com data,
+  porcentagem e estado de carga de cada aparelho.
 - O **Mandar meu aparelho** salva um `.txt` em `%LOCALAPPDATA%\Ohm\envios\`
   depois de tirar números de série, endereços Bluetooth, o nome do PC, o nome
   de usuário e os Bluetooth que não são periférico (celular, caixa de som,
@@ -65,13 +69,16 @@ Se um aparelho travou, sumiu do USB ou ficou estranho depois de abrir o Ohm:
 
 1. Feche o Ohm (ícone da bandeja > Sair) e replugue o dongle.
 2. Conte para nós: abra um [relato](https://github.com/CasTiaL06/Ohm/issues)
-   ou escreva para di[redacted-email] com o modelo do aparelho, o
-   `joule.log` (ícone da bandeja > pasta de dados) e qual software do
-   fabricante estava aberto.
+   com o modelo do aparelho, qual software do fabricante estava aberto e o fim
+   do `ohm.log` (Configurações > Avançado > Abrir pasta de dados). O log pode
+   ter caminhos com o seu nome de usuário do Windows; tire antes.
 
 Se a causa for um provider que pergunta, aquele aparelho é desligado numa
 versão nova primeiro e investigado depois.
 
 ## Relatar uma vulnerabilidade
 
-Escreva para di[redacted-email] em vez de abrir um relato público.
+Não conte os detalhes em um relato público. Abra a
+[página Advisories](https://github.com/CasTiaL06/Ohm/security/advisories) e
+escolha **Report a vulnerability**; só quem mantém o projeto vê. Se o botão não
+aparecer, abra um relato pedindo só um contato privado, sem detalhes.
