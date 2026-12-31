@@ -56,7 +56,7 @@ Published versions are on the [Releases](../../releases) page, marked *Pre-relea
 |---|---|---|
 | Files | `Ohm-Setup-vX.Y.Z-win-x64.exe` | `Ohm-Portable-vX.Y.Z-win-x64.zip` (or the single `.exe`) |
 | Install | Per-user, no administrator rights, in *Installed apps* | None: extract and run `Ohm.exe` |
-| Data | `%LOCALAPPDATA%\Ohm` | `Data` folder next to `Ohm.exe` |
+| Data | `%LOCALAPPDATA%\Ohm` (the program is in `%LOCALAPPDATA%\OhmApp`) | `Data` folder next to `Ohm.exe` |
 | Updates | Checks GitHub Releases (pre-releases too while Ohm is 0.x), downloads in the background and applies only when you click | None: download a newer Portable package |
 | Start with Windows | Off until you enable it in Settings | Off until you enable it in Settings |
 

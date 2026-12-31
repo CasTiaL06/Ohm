@@ -31,6 +31,8 @@ internal static class Program
             {
                 Autostart.Set(false);
                 CloseOtherInstances(); // o desinstalador nao fecha o app aberto: o exe em uso ficava para tras
+                // The data folder stays. Without this, the next installation would take that forced close for a crash and open in recovery mode.
+                try { File.Delete(Path.Combine(AppPaths.DataDir, "running")); } catch { }
             })
             .Run();
 

@@ -47,6 +47,10 @@ Write-Host "Ohm $Version -> $OutDir"
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("ohm-build-" + [Guid]::NewGuid().ToString('N'))
 $setupDir = Join-Path $tmp 'setup'; $portableDir = Join-Path $tmp 'portable'; $vpkOut = Join-Path $tmp 'vpk'
 $project = Join-Path $root 'src\BatteryTray'
+# Velopack installs into %LOCALAPPDATA%\<packId>, and its Setup ("Repair") and uninstaller delete that whole folder.
+# It must therefore never be the data folder (AppInfo.DataFolderName), or settings and history go with it.
+$packId = 'OhmApp'
+if ((Get-Content (Join-Path $project 'Ui\AppInfo.cs') -Raw) -match (' DataFolderName = "' + $packId + '";')) { Fail "packId $packId is also the data folder; the installer would delete the settings." }
 function Clean-Build { foreach ($d in 'obj', 'bin') { $p = Join-Path $project $d; if (Test-Path $p) { Remove-Item $p -Recurse -Force } } }
 
 try {
@@ -73,14 +77,14 @@ try {
     try {
         & $dotnet tool restore
         if ($LASTEXITCODE) { Fail "dotnet tool restore failed ($LASTEXITCODE)." }
-        & $dotnet tool run vpk -- pack --runtime win-x64 --packId Ohm --packVersion $Version --packDir $setupDir `
+        & $dotnet tool run vpk -- pack --runtime win-x64 --packId $packId --packVersion $Version --packDir $setupDir `
             --mainExe Ohm.exe --packTitle Ohm --packAuthors Ohm `
             --icon (Join-Path $root 'src\BatteryTray\ohm.ico') --shortcuts StartMenuRoot --outputDir $vpkOut
         if ($LASTEXITCODE) { Fail "vpk pack failed ($LASTEXITCODE)." }
     } finally { Pop-Location }
 
-    $setupExe = Join-Path $vpkOut 'Ohm-win-Setup.exe'
-    if (-not (Test-Path $setupExe)) { Fail "Velopack did not produce Ohm-win-Setup.exe. Found: $((Get-ChildItem $vpkOut -Name) -join ', ')" }
+    $setupExe = Join-Path $vpkOut "$packId-win-Setup.exe"
+    if (-not (Test-Path $setupExe)) { Fail "Velopack did not produce $packId-win-Setup.exe. Found: $((Get-ChildItem $vpkOut -Name) -join ', ')" }
     Copy-Item $setupExe (Join-Path $OutDir "Ohm-Setup-v$Version-win-x64.exe")
     # Update feed files the installed app reads from GitHub Releases (vpk's own Portable.zip is not shipped).
     Get-ChildItem $vpkOut -File | Where-Object { $_.Name -match '\.nupkg$|^releases\..*\.json$|^RELEASES|^assets\..*\.json$' } |

@@ -18,7 +18,7 @@ if ($Canal -eq 'publicar') {
 $root   = Split-Path $PSScriptRoot -Parent
 $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
 $teste  = $Canal -eq 'teste'
-$packId = if ($teste) { 'OhmTest' } else { 'Ohm' }   # sem o nome do dono no download (2026-11-12)
+$packId = if ($teste) { 'OhmTest' } else { 'OhmApp' }   # sem o nome do dono no download (2026-11-12)
 $exe    = if ($teste) { 'OhmTest.exe' } else { 'Ohm.exe' }
 $title  = if ($teste) { 'Ohm Test' } else { 'Ohm' }
 $out    = Join-Path $root "releases\$Canal"

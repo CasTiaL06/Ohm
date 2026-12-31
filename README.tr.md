@@ -54,7 +54,7 @@ Yayımlanan sürümler [Releases](../../releases) sayfasındadır; Ohm 0.x iken 
 |---|---|---|
 | Dosya | `Ohm-Setup-vX.Y.Z-win-x64.exe` | `Ohm-Portable-vX.Y.Z-win-x64.zip` (veya tek `.exe`) |
 | Kurulum | Kullanıcı bazlı, yönetici yetkisi gerekmez, *Yüklü uygulamalar*'da görünür | Yok: çıkarın ve `Ohm.exe`'yi çalıştırın |
-| Veri | `%LOCALAPPDATA%\Ohm` | `Ohm.exe`'nin yanındaki `Data` klasörü |
+| Veri | `%LOCALAPPDATA%\Ohm` (program `%LOCALAPPDATA%\OhmApp` içindedir) | `Ohm.exe`'nin yanındaki `Data` klasörü |
 | Güncelleme | GitHub Releases'i denetler (Ohm 0.x iken ön sürümler dahil), arka planda indirir ve yalnızca siz tıklayınca uygular | Yok: yeni Portable paketini indirin |
 | Windows ile başlat | Ayarlardan açana kadar kapalı | Ayarlardan açana kadar kapalı |
 
