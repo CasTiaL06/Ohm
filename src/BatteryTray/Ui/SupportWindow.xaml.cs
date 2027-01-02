@@ -53,9 +53,7 @@ public partial class SupportWindow : WizardWindow
         LowRow.Visibility = lowAlerts > 0 ? Visibility.Visible : Visibility.Collapsed;
         LowCount.Text = lowAlerts.ToString();
         LowLabel.Text = L.N(lowAlerts, "aviso de bateria baixa", "avisos de bateria baixa", "low-battery warning", "low-battery warnings");
-        LowCaption.Text = lowAlerts == 1
-            ? L.T("1 vez que você soube antes de o aparelho apagar.", "1 time you knew before a device died.")
-            : L.T($"{lowAlerts} vezes que você soube antes de o aparelho apagar.", $"{lowAlerts} times you knew before a device died.");
+        LowCaption.Text = L.T("Total até agora. Você soube antes de o aparelho apagar.", "Total so far. You knew before the device died."); // a running total, not a warning that is open now
         SummaryRule.Visibility = devices > 0 && lowAlerts > 0 ? Visibility.Visible : Visibility.Collapsed;
         Summary.Visibility = SummaryLead.Visibility = devices > 0 || lowAlerts > 0 ? Visibility.Visible : Visibility.Collapsed;
         PrivacyText.Visibility = Summary.Visibility;

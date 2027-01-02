@@ -4,7 +4,7 @@
 
 <p align="center"><strong>在 Windows 系統匣查看無線滑鼠、耳機、控制器與鍵盤的電量。</strong></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.ru.md">Русский</a> · <strong>繁體中文</strong></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.ru.md">Русский</a> · <strong>繁體中文</strong></p>
 
 <p align="center"><img src="docs/images/ohm-panel.png" alt="Ohm 面板的深色與淺色主題，以及外觀設定頁（範例裝置）" width="100%"></p>
 
@@ -15,7 +15,7 @@ Ohm 是一款常駐在系統匣的 Windows 小程式，顯示無線裝置還剩�
 > 其他大多數裝置尚未在 Ohm 上測試。
 
 本頁為摘要，完整文件請見 [English](README.md)。
-應用程式目前只有部分翻譯為繁體中文，其餘文字以英文顯示。
+自 0.3.1 版起，應用程式已完整翻譯為繁體中文。較新的文字尚未經母語人士校閱。
 
 ## 主要功能
 

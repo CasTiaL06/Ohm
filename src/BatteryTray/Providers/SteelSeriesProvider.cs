@@ -79,21 +79,22 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
     internal delegate BatteryReading? Parser(byte[] d, ushort pid);
 
     internal sealed record Spec(string Name, ushort[] Pids, int Interface, ushort UsagePage, byte[] Request, Parser Parse, DeviceKind Kind, bool Wired = false,
-        byte? Echo = null)
+        byte[]? Echo = null)
     {
         /// <summary>
         /// E' a resposta da nossa pergunta? O SteelSeries GG conversa no mesmo canal (respostas 10, 20, 22, 36, A0, A6
-        /// capturadas em 2026-12-09) e o texto da versao "10 30 2E 30" passava por 48%. Echo = primeiro byte da
+        /// capturadas em 2026-12-09) e o texto da versao "10 30 2E 30" passava por 48%. Echo = comeco da
         /// resposta, so onde uma captura confirmou.
         /// </summary>
         internal bool IsReply(byte[] raw)
         {
             var d = Normalize(Request, raw);
-            return raw.Length >= 2 && (Echo is not { } echo || d.Length > 0 && d[0] == echo);
+            return raw.Length >= 2 && (Echo is null || d.AsSpan().StartsWith(Echo));
         }
     }
 
     private static readonly byte[] NovaStatus = { 0x00, 0xB0 };
+    private static readonly byte[] OmniStatus = { 0x01, 0xB0 };
 
     private static readonly Spec[] Specs =
     {
@@ -102,10 +103,12 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
         new("SteelSeries Arctis 7/Pro", new ushort[] { 0x1260, 0x12AD, 0x1252, 0x1280 }, 5, 0xFF43, new byte[] { 0x06, 0x18 }, Arctis7, DeviceKind.Headset),
         new("SteelSeries Arctis 7+", new ushort[] { 0x220E, 0x2212, 0x2216, 0x2236 }, 3, 0xFFC0, NovaStatus, Arctis7Plus, DeviceKind.Headset),
         new("SteelSeries Arctis Nova 7", new ushort[] { 0x2202, 0x22A1, 0x227E, 0x2206, 0x2258, 0x229E, 0x22AD, 0x223A, 0x22A9, 0x227A, 0x22A4, 0x22A5, 0x220A, 0x22A7, 0x2298 }, 3, 0xFFC0, NovaStatus, Nova7, DeviceKind.Headset),
-        new("SteelSeries Arctis Nova 5", new ushort[] { 0x2232, 0x2253 }, 3, 0xFFC0, NovaStatus, Nova5, DeviceKind.Headset, Echo: 0xB0),
+        new("SteelSeries Arctis Nova 5", new ushort[] { 0x2232, 0x2253 }, 3, 0xFFC0, NovaStatus, Nova5, DeviceKind.Headset, Echo: new byte[] { 0xB0 }),
         new("SteelSeries Arctis Nova 3P/3X Wireless", new ushort[] { 0x2269, 0x226D }, 3, 0xFFC0, NovaStatus, Nova5, DeviceKind.Headset),
         new("SteelSeries Arctis GameBuds", new ushort[] { 0x230A }, 3, 0xFFC0, NovaStatus, GameBuds, DeviceKind.Earbuds),
         new("SteelSeries Arctis Nova Pro Wireless", new ushort[] { 0x12E0, 0x12E5 }, 4, 0, new byte[] { 0x06, 0xB0 }, NovaPro, DeviceKind.Headset),
+        // Joule 0.2.6 (#332, #74): the format is in HeadsetControl and in one capture. SteelSeries GG uses the same channel, so the reply must repeat 01 B0.
+        new("SteelSeries Arctis Nova Pro Omni", new ushort[] { 0x2290 }, 3, 0xFFC0, OmniStatus, NovaProOmni, DeviceKind.Headset, Echo: OmniStatus),
 
         // --- mouses (rivalcfg) ---
         new("SteelSeries Aerox 3 Wireless", new ushort[] { 0x1838, 0x1878 }, 3, 0, new byte[] { 0x00, 0xD2 }, Aerox, DeviceKind.Mouse),
@@ -192,14 +195,18 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
         Origin = spec.Wired ? "Cabo" : "Dongle",
     };
 
-    private static BatteryReading Pct(int pct, bool? charging) => BatteryReading.WithCharging(pct, charging);
+    /// <summary>A value outside 0 to 100 is not a level: no data, never 0 % or 100 %.</summary>
+    private static BatteryReading Pct(int pct, bool? charging) => pct is < 0 or > 100
+        ? BatteryReading.NoData(L.T($"nível fora da faixa ({pct})", $"level out of range ({pct})"))
+        : BatteryReading.WithCharging(pct, charging);
 
-    /// <summary>Niveis 0..4 viram 0/25/50/75/100.</summary>
-    private static int Steps(int level, int max) => Math.Clamp(level, 0, max) * 100 / max;
+    /// <summary>Niveis 0..4 viram 0/25/50/75/100. Above the maximum it passes 100, which <see cref="Pct"/> turns down.</summary>
+    private static int Steps(int level, int max) => level * 100 / max;
 
     internal static BatteryReading? Arctis1(byte[] d, ushort _) => d[2] == 0x01 ? null : Pct(d[3], null);
 
-    internal static BatteryReading? Arctis7(byte[] d, ushort _) => Pct(d[2], null);
+    /// <summary>With the headset off the receiver answers 0 (Joule 0.2.5, #326). So 0 is "off", never 0 %.</summary>
+    internal static BatteryReading? Arctis7(byte[] d, ushort _) => d[2] == 0x00 ? null : Pct(d[2], null);
 
     internal static BatteryReading? Arctis7Plus(byte[] d, ushort _) => d[1] == 0x01 ? null : Pct(Steps(d[2], 4), d[3] == 0x01);
 
@@ -222,8 +229,13 @@ public sealed class SteelSeriesProvider : IStandaloneProvider, IChargeEventSourc
 
     internal static BatteryReading? NovaPro(byte[] d, ushort _) => d[15] == 0x01 ? null : Pct(Steps(d[6], 8), d[15] == 0x02);
 
-    /// <summary>Aerox/Prime: [1] bit 7 = carregando, resto = nivel em passos de 5% a partir de 1.</summary>
-    internal static BatteryReading? Aerox(byte[] d, ushort _) => Pct(((d[1] & 0x7F) - 1) * 5, (d[1] & 0x80) != 0);
+    /// <summary>[6] is already a percentage; [15]: 1 off, 2 on the cable, 8 in use. Any other state: charging is not known.</summary>
+    internal static BatteryReading? NovaProOmni(byte[] d, ushort _) => d[15] == 0x01 ? null : Pct(d[6], d[15] switch { 0x02 => true, 0x08 => false, _ => null });
+
+    /// <summary>Aerox/Prime: [1] bit 7 = carregando, resto = nivel em passos de 5% a partir de 1. 0 = the receiver has no level (Joule 0.2.5, #106).</summary>
+    internal static BatteryReading? Aerox(byte[] d, ushort _) => (d[1] & 0x7F) == 0
+        ? BatteryReading.NoData(L.T("o mouse não informou o nível", "the mouse didn’t report its level"))
+        : Pct(((d[1] & 0x7F) - 1) * 5, (d[1] & 0x80) != 0);
 
     internal static BatteryReading? Rival(byte[] d, ushort _) => Pct(d[0], d[2] != 0);
 }

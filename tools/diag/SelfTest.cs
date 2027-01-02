@@ -21,6 +21,7 @@ internal static partial class SelfTest
         Console.WriteLine("=== self-test ===");
         Log.Silent = true; // aparelhos de mentira abaixo nao vao para o joule.log de verdade
         RunAtkTests();
+        RunNewDeviceTests();
 
         // --- Cor da alca do widget: valor editado a mao no settings.json ---
         Check("alca: opcoes conhecidas e #RRGGBB passam", Settings.HandleColor("neutral") == "neutral" && Settings.HandleColor("#2dd4bf") == "#2dd4bf");
@@ -1013,7 +1014,7 @@ internal static partial class SelfTest
             && Turkish.Of("read 2 dk önce") == "2 dk önce okundu" && Turkish.Of("read şimdi") == "şimdi okundu");
         var uiBefore = System.Globalization.CultureInfo.CurrentUICulture;
         string Auto(string culture) { System.Globalization.CultureInfo.CurrentUICulture = new(culture); return L.Resolve("auto"); }
-        bool follows = Auto("tr-TR") == "tr" && Auto("en-US") == "en" && Auto("pt-BR") == "pt" && Auto("fr-FR") == "fr" && Auto("ru-RU") == "ru" && Auto("zh-TW") == "zh-TW"
+        bool follows = Auto("tr-TR") == "tr" && Auto("en-US") == "en" && Auto("pt-BR") == "pt" && Auto("fr-FR") == "fr" && Auto("es-ES") == "es" && Auto("es-MX") == "es" && Auto("ru-RU") == "ru" && Auto("zh-TW") == "zh-TW"
             && Auto("de-DE") == "en" && L.Resolve("tr") == "tr" && new Settings().Language == "auto";
         System.Globalization.CultureInfo.CurrentUICulture = uiBefore;
         Check("a new installation follows the language of Windows, uses English when there is no translation, and a chosen language wins", follows);
@@ -1210,11 +1211,11 @@ internal static partial class SelfTest
         Check("dualshock4 cabo marca carregando", DualShock4Provider.ParseStatus(ds4Usb)?.State == DualSenseProvider.ChargeState.Charging);
         var ds4Bt = new byte[547];
         Hex("11 C0 00 7F 7C 7F 81 08 00 60 00 00 AF 54 12 EB FC CF 00 C1 03 BF 03 37 16 0C F1 00 00 00 00 00 08").CopyTo(ds4Bt, 0);
-        Eq("dualshock4 bluetooth 0x08 = 85%", 85, DualShock4Provider.ParseStatus(ds4Bt)?.Percent);
+        Eq("dualshock4 bluetooth 0x08 = 100% (cheio para no nivel 8)", 100, DualShock4Provider.ParseStatus(ds4Bt)?.Percent);
         var ds4Full = (byte[])ds4Usb.Clone(); ds4Full[30] = 0x1A;
-        Eq("dualshock4 cabo nivel 10 = 100% completa", 100, DualShock4Provider.ParseStatus(ds4Full)?.Percent);
+        Eq("dualshock4 cabo nivel 10 = 100%", 100, DualShock4Provider.ParseStatus(ds4Full)?.Percent);
         ds4Full[30] = 0x1B;
-        Null("dualshock4 nivel 11 rejeitado", DualShock4Provider.ParseStatus(ds4Full)?.Percent);
+        Eq("dualshock4 cabo nivel 11 = 100% completa", 100, DualShock4Provider.ParseStatus(ds4Full)?.Percent);
         Null("dualshock4 relatorio basico do bluetooth rejeitado", DualShock4Provider.ParseStatus(WithId(new byte[547], 0x01))?.Percent);
 
         // --- XInput: WIRED tem de ser descartado (8BitDo reporta WIRED/FULL falso) ---
@@ -1868,6 +1869,52 @@ internal static partial class SelfTest
         Check("idioma: russo traduz textos e intervalos", L.T("Configurações", "Settings") == "Настройки" && PanelView.Age(TimeSpan.FromMinutes(5)) == "5 мин назад");
         var russianNoData = new DeviceEntry { Key = "ru", DisplayName = "AJAZZ", Reading = BatteryReading.NoData(L.T("o receptor não respondeu", "the receiver didn’t answer")), IsConnected = true };
         Check("idioma: motivo sem dado inteiramente по-русски", PanelView.Reason(russianNoData) == "Сейчас нет данных: ресивер не ответил.");
+        L.Set("es");
+        string[] notSpanish = Turkish.Keys.Where(text => !Spanish.Has(text)).ToArray();
+        Report("Spanish has every fixed text", notSpanish.Length == 0, string.Join(" | ", notSpanish));
+        string[] withValues = ["Version 0.3.1", "Restart and update to 0.3.2", "Receiving data from 2 devices", "2 devices below 20%", "Welcome to Ohm", "+3 more",
+            "Show others (2)", "Hide others (2)", "level out of range (120)", "Last reading at 12:30", "2 controllers; showing the first", "Low battery: 12%",
+            "NIMH, XInput only gives 4 bands", "Plus 4 it found but can’t read yet. They’re under “Show others” at the bottom of the panel."];
+        Report("Spanish texts with a value inside", withValues.All(text => Spanish.Of(text) != text)
+            && PanelView.Age(TimeSpan.FromMinutes(5)) == "hace 5 min" && Spanish.Of("read hace 5 min") == "leído hace 5 min"
+            && Spanish.Of("about 1 h left") == "queda aprox. 1 h" && Spanish.Of("about 15 h left") == "quedan aprox. 15 h"
+            && Spanish.Of("full in about 40 min") == "completa en aprox. 40 min" && Spanish.Of("Headset below 20%") == "Headset por debajo del 20%",
+            string.Join(" | ", withValues.Where(text => Spanish.Of(text) == text)));
+        Check("every device kind has its own line in Spanish", Enum.GetValues<DeviceKind>().All(kind => Spanish.Has(kind.ToString())));
+        // The other languages, measured the same way (0.3.1).
+        string[] kinds = Enum.GetNames<DeviceKind>();
+        string[] sourceValues = SourceTexts(withValues: true), sourceFixed = SourceTexts(withValues: false);
+        foreach (var (language, code, has, of) in new (string, string, Func<string, bool>, Func<string, string>)[]
+        {
+            ("French", "fr", French.Has, French.Of),
+            ("Russian", "ru", RussianTranslations.Has, RussianTranslations.Translate),
+            ("Traditional Chinese", "zh-TW", TraditionalChinese.Has, TraditionalChinese.Of),
+        })
+        {
+            string[] missing = Turkish.Keys.Concat(kinds).Concat(sourceFixed).Distinct(StringComparer.Ordinal).Where(text => !has(text)).ToArray();
+            Report($"{language} has every fixed text", sourceFixed.Length > 150 && missing.Length == 0, string.Join(" | ", missing));
+            // "Version" and "public" are French words too.
+            string[] untranslated = withValues.Concat(sourceValues).Where(text => of(text) == text && !(code == "fr" && (text.StartsWith("Version ", StringComparison.Ordinal) || text.EndsWith(" · public", StringComparison.Ordinal)))).ToArray();
+            Report($"{language} has a pattern for every text with a value inside", sourceValues.Length > 40 && untranslated.Length == 0, string.Join(" | ", untranslated));
+        }
+        Check("values stay in place in French, Russian and Traditional Chinese",
+            French.Of("read il y a 5 min") == "lu il y a 5 min" && French.Of("about 15 h left") == "reste environ 15 h" && French.Of("Headset below 20%") == "Headset sous 20 %"
+            && RussianTranslations.Translate("about 15 h left") == "осталось примерно 15 ч" && RussianTranslations.Translate("2 devices below 20%") == "Заряд ниже 20%, устройств: 2"
+            && TraditionalChinese.Of("about 15 h left") == "約剩 15 小時" && TraditionalChinese.Of("full in about 40 min") == "約 40 分鐘後充滿");
+        L.Set("ru");
+        Check("Russian picks the word form that belongs to the number",
+            new[] { 1, 2, 5, 11, 12, 21, 22, 111 }.Select(n => L.N(n, "", "", "low-battery warning", "low-battery warnings").Split(' ')[0])
+                .SequenceEqual(["предупреждение", "предупреждения", "предупреждений", "предупреждений", "предупреждений", "предупреждение", "предупреждения", "предупреждений"]));
+        L.Set("zh-TW");
+        Check("a Chinese sentence gets one Chinese full stop", PanelView.Sentence("無資料。") == "無資料。" && PanelView.Sentence("無資料") == "無資料。");
+        // Portuguese stands in the code itself. Where the code has English twice, the text needs a line in the Portuguese table.
+        L.Set("pt");
+        string[]? notPortuguese = TextsWithoutPortuguese();
+        Report("Portuguese has every text that the code writes in English only", notPortuguese is { Length: 0 },
+            notPortuguese is null ? "source code not found" : string.Join(" | ", notPortuguese));
+        Check("Portuguese is used where the code writes the English text twice, and only there",
+            L.T("Save", "Save") == "Salvar" && L.T("Mouse", "Mouse") == "Mouse" && L.T("Configurações", "Settings") == "Configurações"
+            && kinds.All(Portuguese.Has));
         L.Set("tr");
         Check("idioma: turco traduz painel, idade e avisos", L.Code == "tr" &&
             L.T("Configurações", "Settings") == "Ayarlar" &&
@@ -2153,6 +2200,54 @@ internal static partial class SelfTest
             .ToList();
     }
 
+    /// <summary>
+    /// The English texts of L.T in the source, either the fixed ones or the ones with a {value}. A value becomes "7 h" where
+    /// it is a time, the address of the project where it is that, and otherwise 7. Empty outside the repository.
+    /// </summary>
+    private static string[] SourceTexts(bool withValues)
+    {
+        string sign = withValues ? @"\$" : "";
+        var pair = new System.Text.RegularExpressions.Regex($@"L\.T\(\s*{sign}""(?:[^""\\]|\\.)*"",\s*{sign}""((?:[^""\\]|\\.)*)""\s*\)");
+        // ButtonFor gives its label to L.T for both languages.
+        var label = new System.Text.RegularExpressions.Regex(@"\bButtonFor\(""([^""\\]+)""");
+        return (SourceFiles("src") ?? new List<string>())
+            .SelectMany(f => pair.Matches(File.ReadAllText(f)).Concat(withValues ? [] : label.Matches(File.ReadAllText(f))).Select(m => m.Groups[1].Value))
+            .Select(text => (withValues ? System.Text.RegularExpressions.Regex.Replace(text, @"\{[^{}]*\}", hole => hole.Value switch
+            {
+                "{full}" or "{left}" => "7 h",
+                "{AppInfo.Repository}" => "github.com/owner/project",
+                _ => "7",
+            }) : text).Replace("\\n", "\n").Replace("\\\"", "\""))
+            .Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>
+    /// The texts that Portuguese would show in English: the source gives no other Portuguese for them, in L.T, in XAML or on the
+    /// "What changed" page, and <see cref="Portuguese"/> has no line. Null outside the repository.
+    /// </summary>
+    private static string[]? TextsWithoutPortuguese()
+    {
+        if (SourceFiles("src") is not { } files) return null;
+        string source = string.Join("\n", files.Where(f => !f.EndsWith("Turkish.cs", StringComparison.Ordinal) && !f.EndsWith("Spanish.cs", StringComparison.Ordinal)
+                && !f.EndsWith("French.cs", StringComparison.Ordinal) && !f.EndsWith("RussianTranslations.cs", StringComparison.Ordinal)
+                && !f.EndsWith("TraditionalChinese.cs", StringComparison.Ordinal) && !f.EndsWith("Portuguese.cs", StringComparison.Ordinal)).Select(File.ReadAllText));
+        string xaml = string.Join("\n", files.Select(f => Path.GetDirectoryName(f)!).Distinct().SelectMany(d => Directory.EnumerateFiles(d, "*.xaml")).Select(File.ReadAllText));
+        const string text = @"""((?:[^""\\]|\\.)*)""";
+        var pairs = System.Text.RegularExpressions.Regex.Matches(source, $@"L\.T\(\s*{text}\s*,\s*{text}\s*\)")
+            .Concat(System.Text.RegularExpressions.Regex.Matches(xaml, @"ui:Tr\s+'((?:[^'\\]|\\.)*)'\s*,\s*'((?:[^'\\]|\\.)*)'"))
+            .Select(m => (Pt: m.Groups[1].Value, En: m.Groups[2].Value)).ToList();
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(source, $@"L\.N\([^,""]+,\s*{text}\s*,\s*{text}\s*,\s*{text}\s*,\s*{text}\s*\)"))
+        {
+            pairs.Add((m.Groups[1].Value, m.Groups[3].Value));
+            pairs.Add((m.Groups[2].Value, m.Groups[4].Value));
+        }
+        pairs.AddRange(Changes.All.SelectMany(c => new[] { (c.TitlePt, c.TitleEn), (c.TextPt, c.TextEn) }));
+        var written = pairs.Where(p => p.Pt != p.En).Select(p => p.En).ToHashSet(StringComparer.Ordinal);
+        var twice = pairs.Where(p => p.Pt == p.En).Select(p => p.En).ToHashSet(StringComparer.Ordinal);
+        return Turkish.Keys.Where(key => !Portuguese.Has(key)
+            && (twice.Contains(key) || !written.Contains(key) && (source.Contains($"\"{key}\"", StringComparison.Ordinal) || xaml.Contains($"'{key}'", StringComparison.Ordinal))))
+            .ToArray();
+    }
     /// <summary>Os .cs do repositorio nas pastas dadas, sem bin/obj. Null = rodou fora do repositorio.</summary>
     private static List<string>? SourceFiles(params string[] dirs)
     {

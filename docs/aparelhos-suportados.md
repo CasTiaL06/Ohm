@@ -105,29 +105,62 @@ uma captura mostrando o Joule lendo no próprio PC (novembro de 2026).
 | Bytech, Motospeed X6, mouses Keychron | | pergunta |
 | Incott | receptor e cabo | escuta |
 
+### Novos na 0.3.1, não testados no Ohm
+
+O Joule, projeto de onde o Ohm veio, lê estes aparelhos. O Ohm tem código
+próprio para eles, e ninguém o experimentou no aparelho de verdade ainda. A
+última coluna diz até onde eles foram conferidos no Joule.
+
+| Aparelho | Conexão | Como | Observações | No Joule |
+|---|---|---|---|---|
+| ASUS ROG Pelta | receptor `0B05:1B84` | pergunta, escuta | Duas perguntas por leitura: percentual e carga. No intervalo o fone avisa sozinho o percentual e o cabo de carga | lido num fone de verdade |
+| Mouses ASUS ROG no ROG Omni Receiver | receptor `0B05:1ACE` | pergunta | Percentual e carga. A linha tem o nome do receptor, porque o Ohm não pergunta qual mouse está pareado. Teclados no mesmo receptor não são lidos | de duas capturas com um Keris Wireless AimPoint, sem confirmação |
+| Nintendo Switch Pro Controller | `057E:2009`, Bluetooth ou cabo | escuta | Quatro faixas (vazia, baixa, média, cheia) e carga, sem percentual. Só enquanto outro programa, como a Steam, está aberto: é ele que passa o controle para os relatórios com a bateria. Outros controles que se apresentam como Switch Pro Controller também ganham este nome | lido por Bluetooth com a Steam aberta; cabo não conferido |
+| GameSir Cyclone 2 | `3537:100B`, modo XInput | pergunta | Percentual; não se sabe se está carregando | lido num controle de verdade |
+| GravaStar Mercury K98 Pro | `372E:106C`, "8K Wireless Receiver" | pergunta | Percentual e carga. Uma pergunta é uma troca de 10 pacotes pequenos, porque os dois lados confirmam cada um. O AULA HERO 68 Air vem com o mesmo receptor | lido num K98 Pro de verdade; HERO 68 Air não conferido |
+| SteelSeries Arctis Nova Pro Omni | base `1038:2290` | pergunta | Percentual e carga, uma pergunta por leitura. Só vale a resposta que repete a pergunta, porque o SteelSeries GG usa o mesmo canal | de uma captura em 14% e do HeadsetControl, sem confirmação |
+| M900 Pro 8K | receptor 8K `1D57:FA65` | escuta | As mesmas mensagens do receptor da Attack Shark. Só o percentual; não se sabe se está carregando. Com um receptor Attack Shark no mesmo PC, os dois dividem uma linha | de dois envios, um com 83% informado pelo usuário |
+
+### Corrigidos na 0.3.1, não testados no Ohm
+
+O Ohm lia estes aparelhos como as versões antigas do Joule. O Joule os corrigiu
+depois, e o Ohm 0.3.1 segue a correção. Ninguém a experimentou com o Ohm no
+aparelho de verdade ainda.
+
+| Aparelho | O que estava errado | Agora | No Joule |
+|---|---|---|---|
+| HyperX Cloud Alpha Wireless `03F0:098D` | canal errado, e qualquer relatório valia como resposta | canal `FF43/0202` na interface 3, e só a resposta que repete a pergunta | confirmado num fone de verdade |
+| HyperX Cloud II Wireless `03F0:018B` | canal procurado na interface 0 | canal `FF90/0303` em qualquer interface; esta versão o tem na 3 | de um envio, sem confirmação |
+| Logitech G535 `046D:0AC4` | um canal que não aceita perguntas | canal `FF43/0202` | de duas capturas, sem confirmação |
+| SteelSeries Arctis 7 / Pro | 0% com o fone desligado | desligado, sem número | do relato de um usuário |
+| SteelSeries Aerox / Prime Wireless | 0% quando o receptor não manda o nível | sem dado, com o motivo | do relato de um usuário |
+| DualShock 4 | sem leitura quando cheio no cabo; 85% quando cheio fora dele | 100% nos dois casos; fora do cabo, em passos de um oitavo | do relato de um usuário, do driver do Linux e do DS4Windows |
+| AULA F75 `3554:FA09` | uma segunda linha, "Mouse VGN/VXE", porque o leitor dos mouses Compx também pegava o receptor | uma linha, o teclado | corrigido depois de uma revisão do código |
+
 ## Estado de carga
 
 O tempo restante ("cerca de 15 h restantes") e o lembrete de tirar do cabo
 precisam saber se o aparelho está carregando. Há dois jeitos:
 
 - **O aparelho diz.** Logitech, Razer, HyperX, DualSense, DualShock 4;
-  SteelSeries Arctis 7+, Nova 3P / 3X, Nova 5, Nova 7, Nova Pro Wireless e os
+  SteelSeries Arctis 7+, Nova 3P / 3X, Nova 5, Nova 7, Nova Pro Wireless, Nova Pro Omni e os
   mouses sem fio Aerox, Prime e Rival; Corsair Void e Virtuoso XT / SE; mouses
   do protocolo Compx (ATK, VXE, VGN, Pulsar, Dareu e outros); Attack Shark,
   AULA F75, AJAZZ NJ07 / NJ08, K-Snake / Noir, G-Wolves, Lamzu e família,
-  Motospeed X6, Keychron, Incott.
+  Motospeed X6, Keychron, Incott; ASUS ROG Pelta, mouses ROG no receptor Omni,
+  teclados no 8K Wireless Receiver.
 - **O Ohm se guia pelo percentual.** Aparelhos Bluetooth; receptores Slipstream
   e V2 da Corsair; SteelSeries Arctis 1, Arctis 7 e GameBuds; Rapoo; Razer
-  BlackShark V3 e Nari; ATK Mercury; Bytech; o receptor GearHub-V5. Um nível
-  que sobe com clareza conta como carga. Um salto só não conta, porque a
-  bateria pode ter sido carregada em outro lugar. Por isso o lembrete pode
-  chegar alguns pontos depois, e não há aviso de "carregando" nem de "parou de
-  carregar".
+  BlackShark V3 e Nari; ATK Mercury; Bytech; o receptor GearHub-V5; GameSir
+  Cyclone 2; M900 Pro 8K. Um nível que sobe com clareza conta como carga. Um salto só não
+  conta, porque a bateria pode ter sido carregada em outro lugar. Por isso o
+  lembrete pode chegar alguns pontos depois, e não há aviso de "carregando" nem
+  de "parou de carregar".
 
 O que não funciona:
 
-- Controles Xbox e outros XInput só dão uma faixa: sem tempo restante e sem
-  lembrete.
+- Controles Xbox e outros XInput e o Switch Pro Controller só dão uma faixa: sem
+  tempo restante e sem lembrete.
 - Attack Shark R1 e família, AULA F75 e HyperX Cloud Flight não dão percentual
   no cabo: há tempo restante, mas não lembrete. Alguns Logitech mais antigos
   podem fazer o mesmo.
@@ -143,8 +176,9 @@ O que não funciona:
 - **HyperX**: outros Pulsefire, teclados sem fio.
 - **Corsair**: dongle Slipstream V2, Katar Pro Wireless, Sabre V2 Pro,
   aparelhos no cabo.
+- **ASUS ROG**: outros fones, teclados no receptor Omni.
 - **MCHOSE, Ninjutso, o resto do Rapoo VT9**: o protocolo exige repetir a
   pergunta até as respostas baterem. Ficam de fora de propósito.
 - Mouses **Keychron** sem a coleção `0xFFC1`.
 - Um aparelho no dongle **e** no Bluetooth aparece em duas linhas.
-- Dois DualSense aparecem numa linha só.
+- Dois DualSense ou dois Switch Pro aparecem numa linha só.

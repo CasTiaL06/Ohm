@@ -34,6 +34,8 @@ public sealed class AttackSharkProvider : IBatteryProvider, IPassiveListenerProv
 {
     private const ushort Vid = 0x1D57;
     private const ushort PidDongle = 0xFA60;
+    /// <summary>8K receiver with the same report (Joule 0.2.4, #157 and #64).</summary>
+    private const ushort PidDongle8K = 0xFA65;
     private const ushort PidCable = 0xFA61;
     private const ushort PidCableX11 = 0xFA55;
 
@@ -46,9 +48,13 @@ public sealed class AttackSharkProvider : IBatteryProvider, IPassiveListenerProv
         [0x07] = ("Attack Shark X11 SE", false),
         [0x20] = ("Delux M600 Pro", false),
         [0x24] = ("Attack Shark V6", false), // visto aqui so em 100% (03 24 41 01 64), em % direto
+        [ModelM900] = ("M900 Pro 8K", false), // 03 30 40 01 53 at 83 %
     };
 
-    private const byte ModelV6 = 0x24;
+    private const byte ModelV6 = 0x24, ModelM900 = 0x30;
+
+    /// <summary>The others send nothing on the cable, so a report means that it is out. For the M900 nobody has checked that.</summary>
+    internal static PlugState? StateOf(byte[]? report) => report is { Length: > 1 } r && r[1] == ModelM900 ? null : PlugState.Unplugged;
 
 
     private const ushort BatteryUsagePage = 0x000A;
@@ -58,15 +64,19 @@ public sealed class AttackSharkProvider : IBatteryProvider, IPassiveListenerProv
 
     private readonly PassiveReportListener _listener = new(
         "AttackShark",
-        c => c.Vid == Vid && c.Pid == PidDongle && c.UsagePage == BatteryUsagePage && c.InputLen == BatteryReportLength,
+        IsBatteryChannel,
         ParsePercent,
         confirmReports: 2);
+
+    internal static bool IsBatteryChannel(HidCollection c) =>
+        c.Vid == Vid && c.Pid is PidDongle or PidDongle8K && c.UsagePage == BatteryUsagePage && c.InputLen == BatteryReportLength;
 
     public string Name => "AttackShark";
 
     public IReadOnlyList<(ushort Vid, ushort Pid)> SupportedIds { get; } = new[]
     {
         (Vid, PidDongle),
+        (Vid, PidDongle8K),
         (Vid, PidCable),
         (Vid, PidCableX11),
     };
@@ -75,7 +85,8 @@ public sealed class AttackSharkProvider : IBatteryProvider, IPassiveListenerProv
     public string LogicalKey(ushort vid, ushort pid) => "attackshark:r1";
 
     public string DisplayName(ReadContext ctx) =>
-        _listener.LastReport is { Length: > 1 } r && Models.TryGetValue(r[1], out var m) ? m.Name : "Mouse Attack Shark";
+        _listener.LastReport is { Length: > 1 } r && Models.TryGetValue(r[1], out var m) ? m.Name
+        : ctx.IsPresent(Vid, PidDongle8K) && !ctx.IsPresent(Vid, PidDongle) ? Models[ModelM900].Name : "Mouse Attack Shark";
 
     public void EnsureListening(IReadOnlyList<HidCollection> collections) => _listener.Ensure(collections);
 
@@ -97,9 +108,8 @@ public sealed class AttackSharkProvider : IBatteryProvider, IPassiveListenerProv
         if (ctx.IsPresent(Vid, PidCable) || ctx.IsPresent(Vid, PidCableX11))
             return BatteryReading.Charging(L.T("carregando; no cabo o dongle 2.4 GHz não transmite", "charging; when wired the 2.4 GHz dongle doesn’t transmit"));
 
-        var collection = ctx.Find(Vid, PidDongle)
-            .FirstOrDefault(c => c.UsagePage == BatteryUsagePage
-                                 && c.InputLen == BatteryReportLength
+        var collection = ctx.Find(Vid, PidDongle).Concat(ctx.Find(Vid, PidDongle8K))
+            .FirstOrDefault(c => IsBatteryChannel(c)
                                  && !HidInventory.IsSystemReserved(c.UsagePage, c.Usage));
 
         if (collection is null)
@@ -128,7 +138,7 @@ public sealed class AttackSharkProvider : IBatteryProvider, IPassiveListenerProv
             if (last is null)
                 return BatteryReading.NoData(L.T("mouse parado não transmite; mexa nele e atualize", "an idle mouse doesn’t transmit; move it and refresh"));
 
-            return BatteryReading.WithPlugState(last.Value.Percent, PlugState.Unplugged, observedUtc: last.Value.SeenUtc); // no cabo o mouse nao transmite
+            return BatteryReading.WithPlugState(last.Value.Percent, StateOf(_listener.LastReport), observedUtc: last.Value.SeenUtc); // no cabo o mouse nao transmite
         }
         catch (Exception ex)
         {
@@ -146,7 +156,7 @@ public sealed class AttackSharkProvider : IBatteryProvider, IPassiveListenerProv
             if (report is null)
                 return BatteryReading.NoData(L.T("nenhum relatorio de bateria em 3s (mouse parado?)", "no battery report in 3 s (idle mouse?)"));
 
-            return BatteryReading.WithPlugState(ParsePercent(report)!.Value, PlugState.Unplugged);
+            return BatteryReading.WithPlugState(ParsePercent(report)!.Value, StateOf(report));
         }
         catch (Exception ex)
         {

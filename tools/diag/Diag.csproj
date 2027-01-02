@@ -23,6 +23,8 @@
     <Compile Include="Diag.cs" />
     <Compile Include="SelfTest.cs" />
     <Compile Include="AtkSelfTest.cs" />
+    <Compile Include="NewDevicesSelfTest.cs" />
+    <Compile Include="JouleFixesSelfTest.cs" />
     <Compile Include="FeatureProbe.cs" />
     <Compile Include="..\..\src\BatteryTray\Core\**\*.cs" />
     <Compile Include="..\..\src\BatteryTray\Interop\**\*.cs" />

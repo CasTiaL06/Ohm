@@ -18,6 +18,9 @@ internal static class Turkish
         return english;
     }
 
+    /// <summary>The fixed English texts, for the self-test: the most complete table, so the others are measured against it.</summary>
+    internal static IReadOnlyCollection<string> Keys => Exact.Keys;
+
     private static readonly (Regex Pattern, string Replacement)[] Patterns =
     [
         (new(@"^Version (\d[\d.]*)$"), "Sürüm $1"),
@@ -50,7 +53,6 @@ internal static class Turkish
         (new(@"^Logitech \(slot (\d+)\)$"), "Logitech ($1. yuva)"),
         (new(@"^Ohm Portable cannot write to:\n(.+)\n\nReason: ([\s\S]+)\n\nMove the folder [\s\S]+$"),
             "Ohm Portable şu klasöre yazamıyor:\n$1\n\nNeden: $2\n\nKlasörü yazılabilen bir yere (örneğin Masaüstü) taşıyıp yeniden aç."),
-        (new(@"^(\d+) times you knew before a device died\.$"), "Cihazın kapanmadan önce $1 kez haberin oldu."),
         (new(@"^below (\d+)%$"), "eşik: %$1"),
         (new(@"^(\d+) devices below (\d+)%$"), "$1 cihazın pili %$2 altında"),
         (new(@"^(.+) below (\d+)%$"), "$1 pili %$2 altında"),
@@ -81,6 +83,7 @@ internal static class Turkish
         (new(@"^error reading: (.+)$"), "Okuma hatası: $1"),
         (new(@"^no data right now: (.+)$"), "Şu anda veri yok: $1"),
         (new(@"^(\d+) controllers; showing the first$"), "$1 kumanda bağlı. İlk okuma gösteriliyor."),
+        (new(@"^Thanks, (.+)$"), "Teşekkürler, $1"),
     ];
 
     private static readonly Dictionary<string, string> Exact = new(StringComparer.Ordinal)
@@ -107,6 +110,18 @@ internal static class Turkish
         ["SteelSeries mice"] = "SteelSeries fareler",
         ["Razer Nari headset"] = "Razer Nari kulaklık",
         ["AULA F75 keyboard"] = "AULA F75 klavye",
+        ["ASUS ROG headset and mice"] = "ASUS ROG kulaklık ve fareler",
+        ["Keyboards on the 8K Wireless Receiver"] = "8K Wireless Receiver ile bağlanan klavyeler",
+        ["ROG mice on the Omni Receiver"] = "Omni alıcısıyla bağlanan ROG fareler",
+        ["Headset, not yet tested in Ohm"] = "Kulaklık, Ohm’da henüz denenmedi",
+        ["Mouse, not yet tested in Ohm"] = "Fare, Ohm’da henüz denenmedi",
+        ["Battery channel corrected, not yet tested in Ohm"] = "Pil kanalı düzeltildi, Ohm’da henüz denenmedi",
+        ["No more 0% while it is switched off. Not yet tested in Ohm"] = "Kapalıyken artık %0 göstermiyor. Ohm’da henüz denenmedi",
+        ["No more 0% when the mouse sends no level. Not yet tested in Ohm"] = "Fare seviye bildirmediğinde artık %0 göstermiyor. Ohm’da henüz denenmedi",
+        ["Shows 100% when full. Not yet tested in Ohm"] = "Doluyken %100 gösteriyor. Ohm’da henüz denenmedi",
+        ["The receiver no longer takes up two rows. Not yet tested in Ohm"] = "Alıcı artık iki satır kaplamıyor. Ohm’da henüz denenmedi",
+        ["Controller, not yet tested in Ohm"] = "Kumanda, Ohm’da henüz denenmedi",
+        ["Keyboard, not yet tested in Ohm"] = "Klavye, Ohm’da henüz denenmedi",
         ["Attack Shark mouse (wired)"] = "Attack Shark fare (kablolu)",
         ["8BitDo Ultimate 2C (idle dongle)"] = "8BitDo Ultimate 2C (boşta alıcı)",
         ["Xbox Controller"] = "Xbox kumandası",
@@ -173,7 +188,7 @@ internal static class Turkish
         ["devices tracked"] = "cihaz takip ediliyor",
         ["low-battery warning"] = "düşük pil uyarısı",
         ["low-battery warnings"] = "düşük pil uyarısı",
-        ["1 time you knew before a device died."] = "Cihazın kapanmadan önce 1 kez haberin oldu.",
+        ["Total so far. You knew before the device died."] = "Şimdiye kadarki toplam. Cihaz kapanmadan önce haberin oldu.",
         ["Names, order and battery history"] = "İsimler, sıralama ve pil geçmişi",
         ["Low battery, connection, sound and game mode"] = "Düşük pil, bağlantı, ses ve oyun modu",
         ["Theme, glass and text size"] = "Tema, cam efekti ve yazı boyutu",
@@ -333,6 +348,10 @@ internal static class Turkish
         ["no valid report in 2 s"] = "İki saniye içinde geçerli rapor gelmedi",
         ["over Bluetooth the controller only reports battery while another app (like Steam) is open; plug in the cable"] = "Kumanda Bluetooth üzerinden ayrıntılı pil raporu göndermedi. USB kablosuyla bağlamayı dene.",
         ["over Bluetooth the controller doesn’t report battery; plug in the cable"] = "Kumanda Bluetooth üzerinden pil bilgisi vermiyor. USB kablosuyla bağla.",
+        ["the controller only reports battery while another app (like Steam) is open"] = "Kumanda pil bilgisini yalnızca Steam gibi bir uygulama açıkken gönderiyor",
+        ["the keyboard didn’t answer; press a key and refresh"] = "Klavye yanıt vermedi. Bir tuşa basıp yenile.",
+        ["the keyboard answered without a battery level"] = "Klavye yanıt verdi ama pil seviyesini bildirmedi",
+        ["Keyboard (8K Wireless Receiver)"] = "Klavye (8K Wireless Receiver)",
         ["the mouse didn’t answer; it may be asleep, move it and refresh"] = "Fare yanıt vermedi. Uyku modundaysa hareket ettirip yenile.",
         ["the mouse didn’t answer; move it and refresh"] = "Fare yanıt vermedi. Hareket ettirip yenile.",
         ["the receiver didn’t answer"] = "Alıcı yanıt vermedi",

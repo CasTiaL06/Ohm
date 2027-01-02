@@ -85,34 +85,88 @@
             </DataTemplate.Triggers>
         </DataTemplate>
 
-        <DataTemplate x:Key="Row" DataType="{x:Type ui:RingItem}">
-            <Border x:Name="Bg" ui:Motion.Hover="{DynamicResource Card.FillHover}" ui:Motion.Press="0.985" Padding="6" CornerRadius="6" Background="Transparent" Cursor="Hand" ToolTip="{Binding Tooltip}">
-                <DockPanel>
-                    <ContentPresenter DockPanel.Dock="Left" Content="{Binding}" ContentTemplate="{StaticResource Ring}" Margin="0,0,10,0" />
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding ValueText}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"
-                               Typography.NumeralAlignment="Tabular" Foreground="{Binding ValueBrush}" Opacity="{Binding RingOpacity}" Margin="8,0,0,0" />
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" LineHeight="18" />
-                        <StackPanel Orientation="Horizontal">
-                            <Ellipse Width="6" Height="6" Fill="{DynamicResource Accent}" Margin="0,1,5,0" VerticalAlignment="Center"
-                                     Visibility="{Binding IsLive, Converter={StaticResource Vis}}" />
-                            <Viewbox Width="11" Height="11" Margin="0,1,5,0" Visibility="{Binding IsStale, Converter={StaticResource Vis}}">
-                                <Path Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.Clock}" Stroke="{DynamicResource Text.Secondary}" />
+        <!-- Open card: the batteries of the main panel (PanelWindow.xaml, DeviceRow), smaller. Same RowItem, so both always say the same. -->
+        <DataTemplate x:Key="Row" DataType="{x:Type ui:RowItem}">
+            <Grid Margin="0,0,0,8" Background="Transparent" ui:Motion.Press="0.985" Cursor="Hand" ToolTip="{Binding Tooltip}"
+                  AutomationProperties.Name="{Binding Spoken}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="6" />
+                </Grid.ColumnDefinitions>
+
+                <Border ui:Motion.Hover="{DynamicResource Card.FillHover}" Background="Transparent" CornerRadius="10" />
+                <Border CornerRadius="10" BorderThickness="1.5" BorderBrush="{Binding Outline}"
+                        Visibility="{Binding HasLevel, Converter={StaticResource Vis}}" />
+                <Rectangle RadiusX="9" RadiusY="9" StrokeThickness="1.5" StrokeDashArray="3 2" Stroke="{Binding Outline}"
+                           Visibility="{Binding IsCable, Converter={StaticResource Vis}}" />
+                <Border Grid.Column="1" Width="4" Height="18" Margin="2,0,0,0" CornerRadius="0,3,3,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Background="{Binding Outline}" />
+
+                <Grid Margin="4" Visibility="{Binding IsPercent, Converter={StaticResource Vis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="{Binding FillWidth}" MinWidth="{Binding FillMinWidth}" />
+                        <ColumnDefinition Width="{Binding RestWidth}" />
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="LevelFill" CornerRadius="6" Background="{Binding FillBrush}" Opacity="{Binding FillOpacity}"
+                            ui:Motion.BatteryFill="{Binding FillMotion}" />
+                </Grid>
+                <Grid Margin="4" Visibility="{Binding IsBand, Converter={StaticResource Vis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="3" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="3" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border CornerRadius="6" Background="{Binding Seg0.Brush}" Opacity="{Binding Seg0.Opacity}" />
+                    <Border Grid.Column="2" CornerRadius="6" Background="{Binding Seg1.Brush}" Opacity="{Binding Seg1.Opacity}" />
+                    <Border Grid.Column="4" CornerRadius="6" Background="{Binding Seg2.Brush}" Opacity="{Binding Seg2.Opacity}" />
+                </Grid>
+
+                <Grid MinHeight="50">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="36" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Viewbox Width="16" Height="16" Margin="4,0,0,0" Opacity="{Binding ValueOpacity}">
+                        <Path Style="{StaticResource Glyph}" Data="{Binding Icon}" />
+                    </Viewbox>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,6" Opacity="{Binding TextOpacity}">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" LineHeight="17" />
+                        <DockPanel>
+                            <Viewbox DockPanel.Dock="Left" Width="12" Height="12" Margin="-2,0,1,0" VerticalAlignment="Center"
+                                     Visibility="{Binding ShowBolt, Converter={StaticResource Vis}}">
+                                <Path x:Name="Bolt" Width="20" Height="20" Data="{x:Static ui:Icons.Bolt}" Fill="{DynamicResource Battery.Charge}" />
                             </Viewbox>
-                            <TextBlock Text="{Binding Meta}" FontSize="11" LineHeight="14" Foreground="{Binding MetaBrush}" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
+                            <TextBlock Text="{Binding Detail}" FontSize="11" LineHeight="14" Foreground="{DynamicResource Text.Secondary}" TextWrapping="Wrap" />
+                        </DockPanel>
                     </StackPanel>
-                </DockPanel>
-            </Border>
+                    <Grid Grid.Column="2" VerticalAlignment="Center" Margin="8,0,12,0" Opacity="{Binding ValueOpacity}">
+                        <TextBlock Visibility="{Binding IsPercent, Converter={StaticResource Vis}}" FontFamily="Segoe UI Variable Display, Segoe UI"
+                                   FontWeight="SemiBold" Typography.NumeralAlignment="Tabular">
+                            <Run Text="{Binding Percent, Mode=OneWay}" FontSize="20" /><Run Text="%" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
+                        </TextBlock>
+                        <TextBlock Text="{Binding BandLabel}" FontSize="14" FontWeight="SemiBold" Visibility="{Binding IsBand, Converter={StaticResource Vis}}" />
+                        <StackPanel Orientation="Horizontal" Visibility="{Binding IsCable, Converter={StaticResource Vis}}">
+                            <Viewbox Width="13" Height="13" Margin="0,0,5,0">
+                                <Path Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.Plug}" />
+                            </Viewbox>
+                            <TextBlock Text="{ui:Tr 'no cabo', 'wired'}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Grid>
         </DataTemplate>
         <DataTemplate x:Key="ExpandedWidgetTemplate">
                 <StackPanel Width="268" Margin="0">
-                    <DockPanel x:Name="DragArea" Margin="10,8,8,6" Background="Transparent" Cursor="SizeAll" ToolTip="{ui:Tr 'Arraste para qualquer borda, em qualquer tela', 'Drag to any edge, on any screen'}">
+                    <DockPanel x:Name="DragArea" Margin="12,9,10,8" Background="Transparent" Cursor="SizeAll" ToolTip="{ui:Tr 'Arraste para qualquer borda, em qualquer tela', 'Drag to any edge, on any screen'}">
                         <Button x:Name="RefreshButton" DockPanel.Dock="Right" Width="28" Height="28" Cursor="Hand" Focusable="False"
                                 ToolTip="{ui:Tr 'Atualizar os aparelhos sob demanda', 'Refresh devices on demand'}" AutomationProperties.Name="{ui:Tr 'Atualizar', 'Refresh'}">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
-                                    <Border x:Name="B" ui:Motion.Hover="{DynamicResource Card.FillHover}" ui:Motion.Press="0.97" CornerRadius="4" Background="Transparent">
+                                    <Border x:Name="B" ui:Motion.Hover="{DynamicResource Card.FillHover}" ui:Motion.Press="0.97" CornerRadius="8" Background="{DynamicResource Button.Fill}"
+                                            BorderBrush="{DynamicResource Divider}" BorderThickness="1">
                                         <Viewbox Width="14" Height="14">
                                             <Path Style="{StaticResource Glyph}" Data="{x:Static ui:Icons.Refresh}" />
                                         </Viewbox>
@@ -123,11 +177,12 @@
                         <TextBlock x:Name="ReadAge" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource Text.Tertiary}" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <TextBlock x:Name="TitleText" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Center" />
                     </DockPanel>
-                    <ItemsControl x:Name="Rows" Margin="8,0" ItemTemplate="{StaticResource Row}" />
-                    <Button x:Name="OpenPanelButton" Margin="8,4,8,8" Height="32" Cursor="Hand" Focusable="False" AutomationProperties.Name="{ui:Tr 'Abrir painel', 'Open panel'}">
+                    <ItemsControl x:Name="Rows" Margin="10,0,8,0" ItemTemplate="{StaticResource Row}" />
+                    <Button x:Name="OpenPanelButton" Margin="10,2,10,10" Height="32" Cursor="Hand" Focusable="False" AutomationProperties.Name="{ui:Tr 'Abrir painel', 'Open panel'}">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
-                                <Border x:Name="B" ui:Motion.Hover="{DynamicResource Card.FillHover}" ui:Motion.Press="0.97" CornerRadius="4" Background="{DynamicResource Button.Fill}">
+                                <Border x:Name="B" ui:Motion.Hover="{DynamicResource Card.FillHover}" ui:Motion.Press="0.97" CornerRadius="9" Background="{DynamicResource Button.Fill}"
+                                        BorderBrush="{DynamicResource Divider}" BorderThickness="1">
                                     <TextBlock Text="{ui:Tr 'Abrir painel', 'Open panel'}" FontSize="12" Foreground="{DynamicResource Text.Secondary}"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>

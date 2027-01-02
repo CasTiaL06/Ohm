@@ -50,7 +50,7 @@ dotnet run --project src/BatteryTray -- --demo
 
 ## Traduções
 
-Cada língua tem um arquivo em `src/BatteryTray/Core/` (`French.cs`, `RussianTranslations.cs`), com o texto em inglês como chave. Texto que falta no arquivo aparece em inglês, então texto novo nunca quebra uma tradução.
+Cada língua tem um arquivo em `src/BatteryTray/Core/` (`French.cs`, `Spanish.cs`, `RussianTranslations.cs`, `TraditionalChinese.cs`, `Turkish.cs`), com o texto em inglês como chave. Texto que falta no arquivo aparece em inglês, e o self-test diz qual é. O português fica no código, ao lado do inglês; `Portuguese.cs` só guarda os textos que o código escreve apenas em inglês.
 
 - Língua nova ou atualização grande vem de alguém nativo, ou passa pela revisão de um antes de entrar.
 - Diga no pull request se usou tradutor automático. Ele pode entrar marcado como tradução automática até alguém nativo revisar.

@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace BatteryTray.Core;
 
 /// <summary>
-/// Idioma da interface: portugues, ingles, frances, russo ou chines tradicional.
+/// Idioma da interface: portugues, ingles, frances, espanhol, russo, turco ou chines tradicional.
 /// Decidido ao abrir o app; trocar nas Configuracoes vale ao reabrir.
 /// O log continua em portugues (e' para quem mantem o projeto, nao para quem usa).
 /// </summary>
@@ -18,7 +18,7 @@ public static class L
     public static string Resolve(string? choice) =>
         choice switch
         {
-            "pt" or "en" or "fr" or "ru" or "tr" or "zh-TW" => choice,
+            "pt" or "en" or "fr" or "es" or "ru" or "tr" or "zh-TW" => choice,
             _ => CultureInfo.CurrentUICulture.Name.StartsWith("zh-Hant", StringComparison.OrdinalIgnoreCase)
                  || CultureInfo.CurrentUICulture.Name.Equals("zh-TW", StringComparison.OrdinalIgnoreCase)
                  || CultureInfo.CurrentUICulture.Name.Equals("zh-HK", StringComparison.OrdinalIgnoreCase)
@@ -28,6 +28,7 @@ public static class L
                 {
                     "pt" => "pt",
                     "fr" => "fr",
+                    "es" => "es",
                     "ru" => "ru",
                     "tr" => "tr",
                     _ => "en",
@@ -42,8 +43,10 @@ public static class L
     {
         var translated = Code switch
         {
-            "pt" => pt,
+            // The same text twice means that the code has it in English only.
+            "pt" => pt == en ? Portuguese.Of(en) : pt,
             "fr" => French.Of(en),
+            "es" => Spanish.Of(en),
             "ru" => RussianTranslations.Translate(en),
             "tr" => Turkish.Of(en),
             "zh-TW" => TraditionalChinese.Of(en),
@@ -55,5 +58,5 @@ public static class L
 
     /// <summary>Plural simples: um / varios.</summary>
     public static string N(int n, string ptOne, string ptMany, string enOne, string enMany) =>
-        n == 1 ? T(ptOne, enOne) : T(ptMany, enMany);
+        Ru ? RussianTranslations.Count(n, enOne, enMany) : n == 1 ? T(ptOne, enOne) : T(ptMany, enMany);
 }

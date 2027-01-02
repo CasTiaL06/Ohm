@@ -3,6 +3,37 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 The version number lives only in `Directory.Build.props`. A release tag `vX.Y.Z` must match it and have a section here.
 
+## [0.3.1] - unreleased
+
+### Added
+- Spanish: the whole app is translated, and `README.es.md` is a short page in Spanish. A Windows set to any kind of Spanish opens Ohm in it; otherwise choose it in Settings > General > Language.
+- Portuguese, French, Russian and Traditional Chinese are complete: every text that was still shown in English is translated, also the ones with a number or a name inside and the text of a device submission. The lines of the earlier translators (@TukaLeHibou, @wrldwideme, @mochi0820) are unchanged. The self-test now fails when one of these languages lacks a text. Long texts in the settings, the edge widget and the send-a-device window go to a second line instead of being cut.
+- Five devices: the ASUS ROG Pelta headset, ASUS ROG mice on the ROG Omni Receiver, the Nintendo Switch Pro Controller, the GameSir Cyclone 2 and the GravaStar Mercury K98 Pro keyboard (on the "8K Wireless Receiver", which the AULA HERO 68 Air has too). What they send is known from Joule and its users, G-Helper, the Linux kernel, SDL and Wireless-Device-Battery-Monitor; the code is Ohm's own. Devices that have to be asked need your permission once, like all others. The Switch Pro Controller is only listened to.
+- ROG Pelta: between two readings the percentage and the charging cable show up by themselves, as with the Arctis Nova 5.
+- Switch Pro Controller: four steps instead of a percentage, and whether it is charging. While it charges it has the bolt and there is no low battery notice. It sends its battery only while another program such as Steam is open. Xbox controllers never say whether they are charging, so nothing changes for them.
+- SteelSeries Arctis Nova Pro Omni (`1038:2290`) and M900 Pro 8K (receiver `1D57:FA65`), both known from later versions of Joule. The Omni is asked one battery question per reading and needs your permission once; it says whether it is charging. The M900 Pro 8K is only listened to, like the Attack Shark mice, and its charging state is not known.
+
+### Fixed
+Later versions of Joule corrected these readings; Ohm still had the old code. Compared on 2027-01-01.
+- HyperX Cloud Alpha Wireless (`03F0:098D`): Ohm asked on the wrong channel and took any report as the answer, also those the receiver sends by itself. It now asks on `FF43/0202` of interface 3 and accepts only the reply that repeats the question.
+- HyperX Cloud II Wireless (`03F0:018B`): this version has its battery channel on interface 3. Ohm looked only on interface 0 and said that it could not find the channel.
+- Logitech G535 (`046D:0AC4`): Ohm looked at a channel that takes no questions. The battery channel is `FF43/0202`, as on the other Logitech headsets.
+- SteelSeries Arctis 7 and Arctis Pro: with the headset off the receiver answers 0. That was shown as 0 %, with a low battery notice; now the headset counts as off.
+- SteelSeries Aerox and Prime Wireless: when the receiver answers without a level, Ohm showed 0 %. Now it says that the mouse didn't report its level.
+- SteelSeries, all models: a value above the highest possible level was shown as 100 %. Now it is "no data".
+- DualShock 4: a full controller on the cable sends level 11, which Ohm threw away, so there was no reading. It is now 100 %, fully charged; level 10 is 100 % and still charging. Without the cable a full controller stops at level 8, which was shown as 85 %; now it is 100 %, and the levels below go in steps of an eighth.
+- AULA F75 receiver (`3554:FA09`): the reader for Compx mice took it too, because both have the same vendor ID. It got a second row, "Mouse VGN/VXE", without a percentage. Now only the keyboard's own reader takes it. All other `3554` receivers, the VXE R1 PRO MAX among them, are read as before.
+
+### Changed
+- Edge widget: the card that opens under the mouse shows the batteries of the main panel, smaller, instead of rings: the same colors, the bolt while charging, three segments for Xbox controllers, and the time left. Closed, it still shows one ring per device.
+- The window after an update says that the number of low battery warnings is the total so far. It read like a warning that is still open.
+- XInput lists the GameSir Cyclone 2 too, but only ever as "wired". Ohm leaves that row out, so that the controller does not show up twice.
+
+### Not verified
+- The Spanish texts, and the Portuguese, French, Russian and Traditional Chinese ones added in this version, have not been read by a native speaker yet.
+- None of the five devices has been tried with Ohm; the code was only checked against published captures and imitated devices. In Joule the Pelta, the Cyclone 2, the K98 Pro and the Switch Pro Controller (over Bluetooth) were read on real devices, the ROG Omni Receiver was not. See docs/supported-devices.md.
+- The Arctis Nova Pro Omni, the M900 Pro 8K and the readings under "Fixed" have not been tried with Ohm on a real device either; the second row of the AULA F75 was seen with an imitated receiver. The self-test checks them against the captures and descriptions published with Joule. In Joule only the Cloud Alpha Wireless is listed as confirmed on a real headset.
+
 ## [0.3.0] - 2026-12-30
 
 The fixes prepared as 0.2.7 are part of this version; 0.2.7 was not released.

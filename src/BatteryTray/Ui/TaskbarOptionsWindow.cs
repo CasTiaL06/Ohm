@@ -15,7 +15,7 @@ internal sealed class TaskbarOptionsWindow : Window
     public TaskbarOptionsWindow(PanelWindow owner, TaskbarIndicatorSettings options, IEnumerable<DeviceEntry> devices)
     {
         Title = L.T("Taskbar indicator", "Taskbar indicator");
-        Width = 400;
+        Width = 424;
         var root = SettingsDialog.Build(this, owner, autoHeight: false);
         Height = Math.Min(600, MaxHeight);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
@@ -60,6 +60,7 @@ internal sealed class TaskbarOptionsWindow : Window
             show.Margin = new Thickness(8, 0, 0, 0);
             string pinned = L.T("Pinned", "Pinned");
             var pin = SettingsDialog.Switch(owner, $"{device.DisplayName} · {pinned}", options.Pinned.Contains(key));
+            pin.Margin = new Thickness(0);
             DockPanel.SetDock(show, Dock.Right);
             DockPanel.SetDock(pin, Dock.Right);
             row.Children.Add(show);

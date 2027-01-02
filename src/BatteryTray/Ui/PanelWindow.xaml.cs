@@ -621,10 +621,11 @@ public partial class PanelWindow : Window
             ThresholdSlider.Value = _settings.LowBatteryThreshold;
             ThresholdValue.Text = $"{_settings.LowBatteryThreshold}%";
             AutostartSwitch.IsChecked = Autostart.IsEnabled();
-            LanguageAuto.IsChecked = _settings.Language is not ("pt" or "en" or "fr" or "ru" or "tr" or "zh-TW");
+            LanguageAuto.IsChecked = _settings.Language is not ("pt" or "en" or "fr" or "es" or "ru" or "tr" or "zh-TW");
             LanguagePt.IsChecked = _settings.Language == "pt";
             LanguageEn.IsChecked = _settings.Language == "en";
             LanguageFr.IsChecked = _settings.Language == "fr";
+            LanguageEs.IsChecked = _settings.Language == "es";
             LanguageRu.IsChecked = _settings.Language == "ru";
             LanguageZhTw.IsChecked = _settings.Language == "zh-TW";
             LanguageTr.IsChecked = _settings.Language == "tr";
@@ -898,6 +899,7 @@ public partial class PanelWindow : Window
         LanguagePt.Checked += (_, _) => Changed(() => _settings.Language = "pt");
         LanguageEn.Checked += (_, _) => Changed(() => _settings.Language = "en");
         LanguageFr.Checked += (_, _) => Changed(() => _settings.Language = "fr");
+        LanguageEs.Checked += (_, _) => Changed(() => _settings.Language = "es");
         LanguageRu.Checked += (_, _) => Changed(() => _settings.Language = "ru");
         LanguageZhTw.Checked += (_, _) => Changed(() => _settings.Language = "zh-TW");
         LanguageTr.Checked += (_, _) => Changed(() => _settings.Language = "tr");
@@ -1232,5 +1234,9 @@ public sealed record Credit(string Name, string Use, string License, string Url)
         new("Pulsefire Dart RE", "HyperX Pulsefire Dart", "", "https://github.com/santeri3700/hyperx_pulsefire_dart_reverse_engineering"),
         new("RazerNariBatteryLevel", L.T("Fone Razer Nari", "Razer Nari headset"), "", "https://github.com/Modzeleczek/RazerNariBatteryLevel"),
         new("sanshoku", L.T("Teclado AULA F75", "AULA F75 keyboard"), "", "https://github.com/ushineko/sanshoku"),
+        new("G-Helper", L.T("Fone e mouses ASUS ROG", "ASUS ROG headset and mice"), "", "https://github.com/seerge/g-helper"),
+        new("Linux hid-nintendo", "Switch Pro Controller", "", "https://github.com/torvalds/linux/blob/master/drivers/hid/hid-nintendo.c"),
+        new("SDL", "Switch Pro Controller", "", "https://github.com/libsdl-org/SDL"),
+        new("Wireless-Device-Battery-Monitor", L.T("Teclados no 8K Wireless Receiver", "Keyboards on the 8K Wireless Receiver"), "", "https://github.com/oissevalt/Wireless-Device-Battery-Monitor"),
     };
 }

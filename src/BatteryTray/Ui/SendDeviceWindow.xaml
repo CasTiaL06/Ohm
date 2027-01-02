@@ -198,7 +198,9 @@
                     <UniformGrid x:Name="MailButtons" Rows="1" Margin="0,0,0,8">
                         <Button x:Name="GmailButton" Style="{StaticResource OutlineButton}" Height="40" Margin="0,0,4,0" Content="Gmail" />
                         <Button x:Name="OutlookButton" Style="{StaticResource OutlineButton}" Height="40" Margin="4,0" Content="Outlook" />
-                        <Button x:Name="MailAppButton" Style="{StaticResource OutlineButton}" Height="40" Margin="4,0,0,0" Content="{ui:Tr 'App de e-mail', 'Mail app'}" />
+                        <Button x:Name="MailAppButton" Style="{StaticResource OutlineButton}" Height="40" Margin="4,0,0,0">
+                            <TextBlock Text="{ui:Tr 'App de e-mail', 'Mail app'}" TextWrapping="Wrap" TextAlignment="Center" LineHeight="16" LineStackingStrategy="BlockLineHeight" />
+                        </Button>
                     </UniformGrid>
                     <DockPanel Margin="0,0,0,16">
                         <Button x:Name="CopyAddressButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{ui:Tr 'Copiar endereço', 'Copy address'}" />

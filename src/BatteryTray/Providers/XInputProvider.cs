@@ -60,6 +60,8 @@ public sealed class XInputProvider : IStandaloneProvider
             ushort vid = caps?.Vid ?? 0;
             ushort pid = caps?.Pid ?? 0;
             byte subType = caps?.SubType ?? 1;
+            // Its own provider reads the real level; here it only ever says "wired" and would be a second row.
+            if (vid == GameSirProvider.Vid && pid == GameSirProvider.Pid) continue;
 
             string hardwareId = (vid != 0 || pid != 0) ? Known.Id(vid, pid) : "";
             string key = hardwareId.Length > 0 ? $"xinput:{hardwareId}" : $"xinput:slot{slot}";

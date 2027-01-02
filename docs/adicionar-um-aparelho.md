@@ -33,6 +33,7 @@ A saída tem números de série e endereços Bluetooth. Não suba para o git.
 | manda a bateria sozinho, ou quando o programa do fabricante pergunta | `PassiveReportListener` (só escuta) | `RapooProvider`, `AttackSharkProvider` |
 | manda relatórios o tempo todo | `HidOneShot.WaitForReport` (abre, lê um, fecha) | `DualSenseProvider` |
 | só responde a uma pergunta | `HidRequest` (a única porta de escrita) | `LogitechProvider`, `SteelSeriesProvider` |
+| o mesmo, com um aparelho só por receptor | `SingleChannel` (acha o canal, confere a permissão, abre o `HidRequest`) | `RogOmniProvider`, `GameSirProvider` |
 | não é uma coleção HID (slot XInput, propriedade do Windows) | `IStandaloneProvider` | `XInputProvider`, `BluetoothPnpProvider` |
 
 Se o protocolo exige repetir a pergunta até duas respostas baterem, pare: ele

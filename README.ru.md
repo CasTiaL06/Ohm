@@ -4,7 +4,7 @@
 
 <p align="center"><strong>Заряд беспроводной мыши, гарнитуры, геймпада и клавиатуры в области уведомлений Windows.</strong></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <strong>Русский</strong> · <a href="README.zh-TW.md">繁體中文</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <strong>Русский</strong> · <a href="README.zh-TW.md">繁體中文</a></p>
 
 <p align="center"><img src="docs/images/ohm-panel.png" alt="Панель Ohm в тёмной и светлой теме и страница настроек внешнего вида (примеры устройств)" width="100%"></p>
 
@@ -15,7 +15,7 @@ Ohm — небольшое приложение для Windows, которое �
 > Большинство других устройств с Ohm ещё не проверялось.
 
 Эта страница — краткое описание. Полная документация: [English](README.md).
-Приложение переведено на русский лишь частично; остальные тексты показаны на английском.
+Начиная с версии 0.3.1 приложение полностью переведено на русский. Новые тексты ещё не проверял носитель языка.
 
 ## Что умеет
 

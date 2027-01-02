@@ -9,6 +9,7 @@ public static class Known
     private static readonly Dictionary<string, string> Names = new(StringComparer.OrdinalIgnoreCase)
     {
         ["1D57:FA60"] = "Mouse Attack Shark (dongle 2.4GHz)",
+        ["1D57:FA65"] = "M900 Pro 8K",
         ["1D57:FA61"] = L.T("Mouse Attack Shark (cabo)", "Attack Shark mouse (wired)"),
         ["24AE:1871"] = "Rapoo MT760 Mini",
         ["1532:057A"] = "Razer BlackShark V3",
@@ -19,6 +20,7 @@ public static class Known
         ["2DC8:301C"] = L.T("8BitDo Ultimate 2C (dongle ocioso)", "8BitDo Ultimate 2C (idle dongle)"),
         ["054C:0CE6"] = "DualSense (PS5)",
         ["054C:0DF2"] = "DualSense Edge (PS5)",
+        ["057E:2009"] = "Switch Pro Controller",
         ["045E:0B12"] = "Xbox Wireless Controller",
         ["045E:02E6"] = "Xbox Wireless Adapter",
         ["045E:028E"] = "Xbox 360 Controller",
@@ -47,6 +49,7 @@ public static class Known
     private static readonly Dictionary<string, DeviceKind> Kinds = new(StringComparer.OrdinalIgnoreCase)
     {
         ["1D57:FA60"] = DeviceKind.Mouse,
+        ["1D57:FA65"] = DeviceKind.Mouse,
         ["1D57:FA61"] = DeviceKind.Mouse,
         ["24AE:1871"] = DeviceKind.Mouse,
         ["1532:057A"] = DeviceKind.Headset,
@@ -57,6 +60,7 @@ public static class Known
         ["2DC8:301C"] = DeviceKind.Gamepad,
         ["054C:0CE6"] = DeviceKind.Gamepad,
         ["054C:0DF2"] = DeviceKind.Gamepad,
+        ["057E:2009"] = DeviceKind.Gamepad,
         ["045E:0B12"] = DeviceKind.Gamepad,
         ["045E:02E6"] = DeviceKind.Gamepad,
         ["045E:028E"] = DeviceKind.Gamepad,

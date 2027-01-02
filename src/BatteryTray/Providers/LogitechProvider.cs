@@ -308,7 +308,7 @@ public sealed class LogitechProvider : IStandaloneProvider
     private static readonly Dictionary<ushort, Headset> Headsets = new()
     {
         [0x0A66] = new("Logitech G533", 0x07, 0x01, 0xFF43, 0x0202, CurveG533),
-        [0x0AC4] = new("Logitech G535", 0x05, 0x0D, 0x000C, 0x0001, CurveG535),
+        [0x0AC4] = new("Logitech G535", 0x05, 0x0D, 0xFF43, 0x0202, CurveG535), // Joule 0.2.6, two captures (#236): 000C/0001 takes no questions
         [0x0A5C] = new("Logitech G633", 0x08, 0x0A, 0xFF43, 0x0202, CurveG633),
         [0x0A89] = new("Logitech G635", 0x08, 0x0A, 0xFF43, 0x0202, CurveG633),
         [0x0A5B] = new("Logitech G933", 0x08, 0x0A, 0xFF43, 0x0202, CurveG633),
@@ -323,13 +323,16 @@ public sealed class LogitechProvider : IStandaloneProvider
         [0x0AFC] = new("Logitech G PRO X 2", 0x06, 0x0D, 0xFF43, 0x0202, CurveGPro),
     };
 
+    /// <summary>Is this the battery channel of its headset? Permission is not looked at here.</summary>
+    internal static bool IsHeadsetChannel(HidCollection c) => c.Vid == Vid && Headsets.TryGetValue(c.Pid, out var spec)
+        && c.UsagePage == spec.Page && c.Usage == spec.Usage && c.OutputLen >= 20 && c.InputLen > 0;
+
     private IEnumerable<DeviceEntry> ReadHeadsets(IReadOnlyList<HidCollection> collections)
     {
         foreach (var group in collections.Where(c => c.Vid == Vid && Headsets.ContainsKey(c.Pid)).GroupBy(c => c.Pid))
         {
             var spec = Headsets[group.Key];
-            var target = group.FirstOrDefault(c => HidRequest.CanAsk(c) && c.UsagePage == spec.Page && c.Usage == spec.Usage
-                                                   && c.OutputLen >= 20 && c.InputLen > 0);
+            var target = group.FirstOrDefault(c => HidRequest.CanAsk(c) && IsHeadsetChannel(c));
             BatteryReading reading;
             if (target is null)
             {

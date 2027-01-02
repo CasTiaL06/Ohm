@@ -50,8 +50,8 @@ SECURITY.pt-BR.md.
 
 Fora isso, fica ao vivo só o que não toca no aparelho:
 
-- **Escuta passiva** (Attack Shark, Rapoo e o que o SteelSeries Arctis Nova 5
-  avisa sozinho): um handle HID, aberto uma vez,
+- **Escuta passiva** (Attack Shark, Rapoo e o que o SteelSeries Arctis Nova 5 e
+  o ASUS ROG Pelta avisam sozinhos): um handle HID, aberto uma vez,
   recebe os relatórios que já estão passando. Escuta que caiu não é reaberta
   fora de uma leitura sob demanda.
 - **Bluetooth**: a cada 60 segundos o Ohm relê o percentual que o Windows já

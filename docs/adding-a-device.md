@@ -32,6 +32,7 @@ The output contains serial numbers and Bluetooth addresses. Do not commit it.
 | sends battery by itself, or when the manufacturer software asks | `PassiveReportListener` (listen only) | `RapooProvider`, `AttackSharkProvider` |
 | streams reports constantly | `HidOneShot.WaitForReport` (open, read one, close) | `DualSenseProvider` |
 | only answers a question | `HidRequest` (the single write door) | `LogitechProvider`, `SteelSeriesProvider` |
+| the same, with one device behind one receiver | `SingleChannel` (finds the channel, checks the permission, opens `HidRequest`) | `RogOmniProvider`, `GameSirProvider` |
 | is not a HID collection (XInput slot, Windows property) | `IStandaloneProvider` | `XInputProvider`, `BluetoothPnpProvider` |
 
 If the protocol needs the question repeated until two answers match, stop: it

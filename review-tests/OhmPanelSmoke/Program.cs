@@ -192,6 +192,23 @@ internal static class Smoke
             throw new InvalidOperationException("Expanded widget was translucent or missing.");
         if (expandedPage.GetValue(widget) is not ItemsControl expandedItems || expandedItems.Items.Count == 0)
             throw new InvalidOperationException("Expanded widget list did not load.");
+        // The open card draws the batteries of the main panel: same colors, fill by level, bolt only while charging, time left.
+        appMotion.SetValue(null, false);
+        Border CardFill(int row) => Descendants(expandedItems.ItemContainerGenerator.ContainerFromIndex(row)).OfType<Border>().Single(b => b.Name == "LevelFill");
+        Path CardBolt(int row) => Descendants(expandedItems.ItemContainerGenerator.ContainerFromIndex(row)).OfType<Path>().Single(b => b.Name == "Bolt");
+        var onCable = new DeviceEntry { Key = "e", DisplayName = "e", IsConnected = true, Kind = DeviceKind.Headset, Origin = "Dongle",
+            Reading = BatteryReading.Percentage(50, chargeText: L.T("carregando", "charging")) };
+        widget.ShowResult(new RefreshResult { Devices = [Level("a", 1), Level("b", 40), onCable, Level("c", 80, DateTime.UtcNow.AddHours(-2)), Level("d", 100)] });
+        app.Dispatcher.Invoke(() => widget.UpdateLayout(), DispatcherPriority.ApplicationIdle);
+        double[] cardFills = Enumerable.Range(0, 5).Select(i => CardFill(i).ActualWidth).ToArray();
+        string[] cardColors = ["Battery.Low", "Battery.Fill", "Battery.Charge", "Battery.Stale", "Battery.Fill"];
+        if (cardFills[0] < 12 || Math.Abs(cardFills[1] - cardFills[4] * 0.4) > 1.5 || Math.Abs(cardFills[3] - cardFills[4] * 0.8) > 1.5 ||
+            Enumerable.Range(0, 5).Any(i => ((SolidColorBrush)CardFill(i).Background).Color != Resource(cardColors[i]) || CardBolt(i).IsVisible != (i == 2)))
+            throw new InvalidOperationException($"The open edge card must draw the level and the state like the panel: {string.Join(", ", cardFills)}.");
+        widget.SetRates(new Dictionary<string, BatteryRates> { ["b"] = new(2, null) });
+        if (((RowItem)expandedItems.Items[1]).Detail is not { } timeLeft || !timeLeft.Contains("20"))
+            throw new InvalidOperationException("The open edge card must show the measured time left.");
+        appMotion.SetValue(null, true);
         widget.SetShowcase(false);
         if (expandedPage.GetValue(widget) is not null)
             throw new InvalidOperationException("Collapsed widget retained the detached page.");

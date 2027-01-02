@@ -47,6 +47,7 @@ public sealed class ProviderRegistry
             new DualSenseProvider(),
             new DualSenseProvider(edge: true),
             new DualShock4Provider(),
+            new SwitchProProvider(),
         },
         standalone: new IStandaloneProvider[]
         {
@@ -62,6 +63,10 @@ public sealed class ProviderRegistry
             new AtkMouseProvider(),
             new MercuryProvider(),
             new ChineseBrandsProvider(),
+            new RogPeltaProvider(),
+            new RogOmniProvider(),
+            new GameSirProvider(),
+            new BeiyingReceiverProvider(),
         });
 
     public IBatteryProvider? Resolve(ushort vid, ushort pid) =>

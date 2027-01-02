@@ -115,6 +115,7 @@ public partial class PanelWindow
     private System.Windows.Controls.RadioButton LanguagePt => FindSettings<System.Windows.Controls.RadioButton>(nameof(LanguagePt));
     private System.Windows.Controls.RadioButton LanguageEn => FindSettings<System.Windows.Controls.RadioButton>(nameof(LanguageEn));
     private System.Windows.Controls.RadioButton LanguageFr => FindSettings<System.Windows.Controls.RadioButton>(nameof(LanguageFr));
+    private System.Windows.Controls.RadioButton LanguageEs => FindSettings<System.Windows.Controls.RadioButton>(nameof(LanguageEs));
     private System.Windows.Controls.RadioButton LanguageRu => FindSettings<System.Windows.Controls.RadioButton>(nameof(LanguageRu));
     private System.Windows.Controls.RadioButton LanguageZhTw => FindSettings<System.Windows.Controls.RadioButton>(nameof(LanguageZhTw));
     private System.Windows.Controls.RadioButton LanguageTr => FindSettings<System.Windows.Controls.RadioButton>(nameof(LanguageTr));

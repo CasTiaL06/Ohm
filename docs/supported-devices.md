@@ -104,28 +104,62 @@ showing Joule reading it on their own PC (November 2026).
 | Bytech, Motospeed X6, Keychron mice | | asks |
 | Incott | receiver and cable | listens |
 
+### New in 0.3.1, not tested in Ohm
+
+Joule, the project Ohm comes from, reads these devices. Ohm has its own code
+for them, and nobody has tried it on the real device yet. The last column says
+how far they were checked in Joule.
+
+| Device | Connection | How | Notes | In Joule |
+|---|---|---|---|---|
+| ASUS ROG Pelta | `0B05:1B84` receiver | asks, listens | Two questions per reading: percentage and charging. In between the headset reports its percentage and the charging cable by itself | read on a real headset |
+| ASUS ROG mice on the ROG Omni Receiver | `0B05:1ACE` receiver | asks | Percentage and charging. The row has the name of the receiver, because Ohm does not ask which mouse is paired. Keyboards on the same receiver are not read | from two captures with a Keris Wireless AimPoint, not confirmed |
+| Nintendo Switch Pro Controller | `057E:2009`, Bluetooth or cable | listens | Four steps (empty, low, medium, full) and charging, no percentage. Only while another program such as Steam is open: that program switches the controller to the reports with the battery. Other controllers that present themselves as a Switch Pro Controller get this name too | read over Bluetooth with Steam open; cable not checked |
+| GameSir Cyclone 2 | `3537:100B`, XInput mode | asks | Percentage; charging is not known | read on a real controller |
+| GravaStar Mercury K98 Pro | `372E:106C`, "8K Wireless Receiver" | asks | Percentage and charging. One question is an exchange of 10 small packets, because both sides confirm every one. The AULA HERO 68 Air comes with the same receiver | read on a real K98 Pro; HERO 68 Air not checked |
+| SteelSeries Arctis Nova Pro Omni | `1038:2290` base station | asks | Percentage and charging, one question per reading. Only the reply that repeats the question counts, because SteelSeries GG uses the same channel | from one capture at 14% and HeadsetControl, not confirmed |
+| M900 Pro 8K | `1D57:FA65` 8K receiver | listens | Same messages as the Attack Shark receiver. Percentage only, charging is not known. With an Attack Shark receiver on the same PC both share one row | from two submissions, one with 83% reported by the user |
+
+### Corrected in 0.3.1, not tested in Ohm
+
+Ohm read these devices the way older versions of Joule did. Joule corrected
+them later, and Ohm 0.3.1 follows. Nobody has tried the correction with Ohm on
+the real device yet.
+
+| Device | What was wrong | Now | In Joule |
+|---|---|---|---|
+| HyperX Cloud Alpha Wireless `03F0:098D` | wrong channel, and any report counted as the answer | channel `FF43/0202` on interface 3, and only the reply that repeats the question | confirmed on a real headset |
+| HyperX Cloud II Wireless `03F0:018B` | channel looked for on interface 0 | channel `FF90/0303` on any interface; this version has it on 3 | from one submission, not confirmed |
+| Logitech G535 `046D:0AC4` | a channel that takes no questions | channel `FF43/0202` | from two captures, not confirmed |
+| SteelSeries Arctis 7 / Pro | 0% while the headset is off | off, no number | from a user's report |
+| SteelSeries Aerox / Prime Wireless | 0% when the receiver sends no level | no data, with the reason | from a user's report |
+| DualShock 4 | no reading when full on the cable; 85% when full without it | 100% in both cases; without the cable in steps of an eighth | from a user's report, the Linux driver and DS4Windows |
+| AULA F75 `3554:FA09` | a second row, "Mouse VGN/VXE", because the reader for Compx mice took the receiver too | one row, the keyboard | corrected after a review of the code |
+
 ## Charging state
 
 Time left ("about 15 h left") and the reminder to unplug need to know whether
 a device is charging. There are two ways:
 
 - **The device says it.** Logitech, Razer, HyperX, DualSense, DualShock 4;
-  SteelSeries Arctis 7+, Nova 3P / 3X, Nova 5, Nova 7, Nova Pro Wireless and
-  the wireless Aerox, Prime and Rival mice; Corsair Void and Virtuoso XT / SE;
+  SteelSeries Arctis 7+, Nova 3P / 3X, Nova 5, Nova 7, Nova Pro Wireless, Nova Pro
+  Omni and the wireless Aerox, Prime and Rival mice; Corsair Void and Virtuoso XT / SE;
   mice on the Compx protocol (ATK, VXE, VGN, Pulsar, Dareu and others);
   Attack Shark, AULA F75, AJAZZ NJ07 / NJ08, K-Snake / Noir, G-Wolves, Lamzu
-  and its family, Motospeed X6, Keychron, Incott.
+  and its family, Motospeed X6, Keychron, Incott; ASUS ROG Pelta, ROG mice on
+  the Omni Receiver, keyboards on the 8K Wireless Receiver.
 - **Ohm goes by the percentage.** Bluetooth devices; Corsair's Slipstream and
   V2 receivers; SteelSeries Arctis 1, Arctis 7 and GameBuds; Rapoo; Razer
-  BlackShark V3 and Nari; ATK Mercury; Bytech; the GearHub-V5 receiver. A level
-  that clearly climbs counts as charging. A single jump does not, because the
-  battery may have been charged somewhere else. So the reminder can come a few
-  points late, and there are no "charging" or "charging stopped" notices.
+  BlackShark V3 and Nari; ATK Mercury; Bytech; the GearHub-V5 receiver; GameSir
+  Cyclone 2; M900 Pro 8K. A level that clearly climbs counts as charging. A single jump does
+  not, because the battery may have been charged somewhere else. So the reminder
+  can come a few points late, and there are no "charging" or "charging stopped"
+  notices.
 
 What does not work:
 
-- Xbox and other XInput controllers give only a coarse level: no time left and
-  no reminder.
+- Xbox and other XInput controllers and the Switch Pro Controller give only a
+  coarse level: no time left and no reminder.
 - Attack Shark R1 and its family, AULA F75 and HyperX Cloud Flight give no
   percentage on the cable: time left, but no reminder. Some older Logitech
   devices may do the same.
@@ -141,8 +175,9 @@ What does not work:
 - **HyperX**: other Pulsefire mice, wireless keyboards.
 - **Corsair**: Slipstream V2 dongle, Katar Pro Wireless, Sabre V2 Pro, devices
   on cable.
+- **ASUS ROG**: other headsets, keyboards on the Omni Receiver.
 - **MCHOSE, Ninjutso, the rest of Rapoo VT9**: their protocol needs the
   question repeated until answers match. Left out on purpose.
 - **Keychron** mice without the `0xFFC1` collection.
 - A device on a dongle **and** on Bluetooth shows up as two rows.
-- Two DualSense controllers show up as one row.
+- Two DualSense or two Switch Pro controllers show up as one row.

@@ -148,7 +148,7 @@ public sealed class Settings
     [JsonPropertyName("glassBlur")]
     public bool GlassBlur { get; set; } = true;
 
-    /// <summary>Idioma da interface: "auto" (o do Windows), "pt", "en", "fr" ou "ru". Vale ao abrir o app.</summary>
+    /// <summary>Idioma da interface: "auto" (o do Windows), "pt", "en", "fr", "es", "ru", "tr" ou "zh-TW". Vale ao abrir o app.</summary>
     [JsonPropertyName("language")]
     public string Language { get; set; } = "auto";
 

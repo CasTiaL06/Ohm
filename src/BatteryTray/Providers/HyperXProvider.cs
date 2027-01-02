@@ -26,13 +26,16 @@ public sealed class HyperXProvider : IStandaloneProvider
     /// <summary>Le o aparelho; null = desligado ou longe da base.</summary>
     private delegate BatteryReading? Reader(Func<byte[], Func<byte[], bool>, byte[]?> ask);
 
+    /// <summary>The usage page and usage already name one channel; the interface number differs between versions of the receiver.</summary>
+    private const int AnyInterface = -1;
+
     private sealed record Spec(string Name, ushort Vid, ushort[] Pids, int Interface, ushort UsagePage, ushort Usage, DeviceKind Kind, bool Wired, Reader Read);
 
     private static readonly Spec[] Specs =
     {
-        new("HyperX Cloud II Wireless", VidHp, new ushort[] { 0x0696, 0x018B }, 0, 0xFF90, 0x0303, DeviceKind.Headset, false, CloudII),
+        new("HyperX Cloud II Wireless", VidHp, new ushort[] { 0x0696, 0x018B }, AnyInterface, 0xFF90, 0x0303, DeviceKind.Headset, false, CloudII), // 018B has it on interface 3 (Joule 0.2.6)
         new("HyperX Cloud II Wireless", VidKingston, new ushort[] { 0x1718 }, 0, 0, 0, DeviceKind.Headset, false, CloudIIKingston),
-        new("HyperX Cloud Alpha Wireless", VidHp, new ushort[] { 0x098D }, 0, 0, 0, DeviceKind.Headset, false, AlphaWireless),
+        new("HyperX Cloud Alpha Wireless", VidHp, new ushort[] { 0x098D }, 3, 0xFF43, 0x0202, DeviceKind.Headset, false, AlphaWireless), // channel from Joule 0.2.5 (PR #329)
         new("HyperX Cloud Alpha 2 Wireless", VidHp, new ushort[] { 0x08BE }, 2, 0xFF13, 0xFF00, DeviceKind.Headset, false, Alpha2Wireless),
         new("HyperX Cloud Flight Wireless", VidKingston, new ushort[] { 0x16C4, 0x1723 }, 0, 0, 0, DeviceKind.Headset, false, CloudFlight),
         new("HyperX Pulsefire Dart", VidKingston, new ushort[] { 0x16E1 }, 2, 0xFF00, 0, DeviceKind.Mouse, false, Dart),
@@ -67,12 +70,7 @@ public sealed class HyperXProvider : IStandaloneProvider
 
     private static BatteryReading Read(Spec spec, List<HidCollection> cols)
     {
-        string mi = $"&mi_{spec.Interface:D2}";
-        var target = cols.FirstOrDefault(c => HidRequest.CanAsk(c) && c.OutputLen > 0 && c.InputLen > 0
-            && (spec.UsagePage == 0 || c.UsagePage == spec.UsagePage)
-            && (spec.Usage == 0 || c.Usage == spec.Usage)
-            && (c.Path.Contains(mi, StringComparison.OrdinalIgnoreCase)
-                || (spec.Interface == 0 && !c.Path.Contains("&mi_", StringComparison.OrdinalIgnoreCase))));
+        var target = cols.FirstOrDefault(c => HidRequest.CanAsk(c) && IsChannel(spec, c));
         if (target is null) return BatteryReading.NoData(L.T("não achei o canal de bateria deste aparelho", "couldn’t find this device’s battery channel"));
 
         using var session = HidRequest.Open(new[] { target });
@@ -94,6 +92,16 @@ public sealed class HyperXProvider : IStandaloneProvider
             ? BatteryReading.NoData(L.T("não respondeu; ligue o aparelho e atualize", "didn’t answer; turn the device on and refresh"))
             : BatteryReading.NoData(L.T("desligado ou longe da base; ligue e atualize", "off or far from the base; turn it on and refresh"));
     }
+
+    /// <summary>Is this the battery channel of its model? Permission is not looked at here.</summary>
+    internal static bool IsChannel(HidCollection c) => ById.TryGetValue(c.HardwareId, out var spec) && IsChannel(spec, c);
+
+    private static bool IsChannel(Spec spec, HidCollection c) => c.OutputLen > 0 && c.InputLen > 0
+        && (spec.UsagePage == 0 || c.UsagePage == spec.UsagePage)
+        && (spec.Usage == 0 || c.Usage == spec.Usage)
+        && (spec.Interface == AnyInterface
+            || c.Path.Contains($"&mi_{spec.Interface:D2}", StringComparison.OrdinalIgnoreCase)
+            || (spec.Interface == 0 && !c.Path.Contains("&mi_", StringComparison.OrdinalIgnoreCase)));
 
     private DeviceEntry Entry(Spec spec, string hardwareId, BatteryReading reading) => new()
     {
@@ -135,16 +143,20 @@ public sealed class HyperXProvider : IStandaloneProvider
         return ParseCloudII(level, charge);
     }
 
-    // ponytail: o HeadsetControl aceita o primeiro relatorio 0x21 sem conferir o eco
-    // do comando; aqui tambem. Se o fone mandar outro 0x21 no meio, a leitura erra.
-    private static BatteryReading? AlphaWireless(Func<byte[], Func<byte[], bool>, byte[]?> ask)
+    /// <summary>
+    /// The receiver also sends 0x21 reports by itself, so only the reply that repeats the question counts: 21 BB cmd value.
+    /// Format: Linux hid-hyperx patch, as in Joule 0.2.5. Question 03 = connection, 2 is on; 0C = charging; 0B = level.
+    /// </summary>
+    internal static BatteryReading? AlphaWireless(Func<byte[], Func<byte[], bool>, byte[]?> ask)
     {
-        static bool Is(byte[] r) => r.Length > 3 && r[0] == 0x21;
-        var conn = ask(new byte[] { 0x21, 0xBB, 0x03 }, Is);
-        if (conn is null || conn[3] == 0x01) return null;
-        var charge = ask(new byte[] { 0x21, 0xBB, 0x0C }, Is);
-        var level = ask(new byte[] { 0x21, 0xBB, 0x0B }, Is);
-        return level is null ? null : BatteryReading.WithCharging(level[3], IsCharging(charge, 3));
+        static Func<byte[], bool> Is(byte cmd) => r => r.Length > 3 && r[0] == 0x21 && r[1] == 0xBB && r[2] == cmd;
+        var conn = ask(new byte[] { 0x21, 0xBB, 0x03 }, Is(0x03));
+        if (conn is null || conn[3] != 0x02) return null;
+        var charge = ask(new byte[] { 0x21, 0xBB, 0x0C }, Is(0x0C));
+        var level = ask(new byte[] { 0x21, 0xBB, 0x0B }, Is(0x0B));
+        return level is null ? null
+            : level[3] > 100 ? BatteryReading.NoData(L.T($"nível fora da faixa ({level[3]})", $"level out of range ({level[3]})"))
+            : BatteryReading.WithCharging(level[3], IsCharging(charge, 3));
     }
 
     private static BatteryReading? Alpha2Wireless(Func<byte[], Func<byte[], bool>, byte[]?> ask)

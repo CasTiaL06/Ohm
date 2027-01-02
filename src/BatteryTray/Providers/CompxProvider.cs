@@ -247,7 +247,7 @@ public sealed class CompxProvider : IStandaloneProvider
     public bool Handles(ushort vid, ushort pid) => vid switch
     {
         VidAtk => Names.ContainsKey((vid, pid)),
-        VidCompx => true,
+        VidCompx => pid != AulaF75Provider.WirelessPid, // the AULA F75 receiver has its own reader; here it became a second row, "Mouse VGN/VXE"
         VidPulsar => !PulsarOther.Contains(pid),
         VidDareu => pid is 0x1114 or 0x1117,
         VidGwolves or VidHitscan => Names.ContainsKey((vid, pid)),

@@ -65,20 +65,37 @@ Copyright (C) 2026 OpenMouse-Project. AGPL-3.0-or-later.
 
 ## Protocol references
 
-For these projects Joule uses only the **format** of the battery protocol. The
-code is Joule's own.
+For these projects Joule and Ohm use only the **format** of the battery
+protocol. The code is their own.
 
 | Project | Used for | License |
 |---|---|---|
 | [Solaar](https://github.com/pwr-Solaar/Solaar) | Logitech HID++ and the receiver list | GPL-2.0-or-later |
 | [OpenRazer](https://github.com/openrazer/openrazer) | Razer feature report | GPL-2.0-or-later |
 | [HeadsetControl](https://github.com/Sapd/HeadsetControl) | Logitech, SteelSeries, HyperX and Corsair headsets | GPL-3.0 |
+| [Linux hid-hyperx patch](https://lkml.rescloud.iu.edu/2611.3/03064.html) | HyperX Cloud Alpha Wireless reply format | GPL-2.0-or-later |
 | [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub) | Corsair Slipstream | GPL-3.0 |
 | [rivalcfg](https://github.com/flozz/rivalcfg) | SteelSeries mice | WTFPL |
 | [hyperx_pulsefire_dart_reverse_engineering](https://github.com/santeri3700/hyperx_pulsefire_dart_reverse_engineering) | HyperX Pulsefire Dart | CC0-1.0 |
 | [RazerNariBatteryLevel](https://github.com/Modzeleczek/RazerNariBatteryLevel) | Razer Nari (format of the reply only) | no license stated |
 | [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol) | Attack Shark, Compx and the other brands | AGPL-3.0-or-later |
 | [sanshoku](https://github.com/ushineko/sanshoku) | AULA F75 battery report | MIT |
+| [G-Helper](https://github.com/seerge/g-helper) | ASUS ROG Pelta and ROG Omni Receiver | GPL-3.0 |
+| [Linux hid-nintendo](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-nintendo.c) | Switch Pro Controller battery byte | GPL-2.0-or-later |
+| [Linux hid-playstation](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-playstation.c) | DualShock 4 levels on the cable | GPL-2.0-or-later |
+| [DS4Windows](https://github.com/schmaldeo/DS4Windows) | DualShock 4 levels without the cable | GPL-3.0 |
+| [SDL](https://github.com/libsdl-org/SDL) | Switch Pro Controller battery steps | Zlib |
+| [Wireless-Device-Battery-Monitor](https://github.com/oissevalt/Wireless-Device-Battery-Monitor) | 8K Wireless Receiver (`372E:106C`) packets and battery question | GPL-3.0 |
+
+For the devices new in Ohm 0.3.1 the formats, captures and checks on real
+devices also come from later versions of Joule (AGPL-3.0) and its users:
+@Mex676767 (ROG Pelta), @kutsaltotem (ROG Omni Receiver), @StateDusk (GameSir
+Cyclone 2), @givlsy-cleon (Switch Pro Controller, GravaStar K98 Pro) and
+@ashvintam (Arctis Nova Pro Omni).
+
+The readings corrected in Ohm 0.3.1 follow later versions of Joule too, with
+thanks to @mal0andre (HyperX Cloud Alpha Wireless), @CHIKAFUSAA (Logitech G535),
+@Mahdi-Askari (Arctis 7) and @rickvdsommen (Aerox).
 
 Thank you to everyone who documented these protocols in the open.
 

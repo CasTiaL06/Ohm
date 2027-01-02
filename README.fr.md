@@ -4,7 +4,7 @@
 
 <p align="center"><strong>La batterie de votre souris, casque, manette et clavier sans fil, dans la zone de notification de Windows.</strong></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.pt-BR.md">Português</a> · <strong>Français</strong> · <a href="README.ru.md">Русский</a> · <a href="README.zh-TW.md">繁體中文</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.pt-BR.md">Português</a> · <strong>Français</strong> · <a href="README.es.md">Español</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-TW.md">繁體中文</a></p>
 
 <p align="center"><img src="docs/images/ohm-panel.png" alt="Panneau d’Ohm en thème sombre et clair, et la page Apparence (appareils d’exemple)" width="100%"></p>
 
@@ -15,7 +15,7 @@ Elle est dérivée de [Joule](https://github.com/DillanCidral/Joule), de DillanC
 > La plupart des autres appareils n’ont pas encore été essayés avec Ohm.
 
 Cette page est un résumé. La documentation complète est en [English](README.md).
-L’application n’est que partiellement traduite en français ; le reste s’affiche en anglais.
+L’application est entièrement traduite en français à partir de la version 0.3.1. Les textes les plus récents n’ont pas encore été relus par une personne de langue maternelle française.
 
 ## Ce que vous obtenez
 

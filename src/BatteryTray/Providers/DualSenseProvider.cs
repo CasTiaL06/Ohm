@@ -179,9 +179,12 @@ public sealed class DualSenseProvider : IBatteryProvider
 /// 0x11, status no byte 32 (o Windows entrega com o tamanho da colecao, 547).
 /// Como no DualSense, o 0x11 so sai quando outro programa ja ligou o modo
 /// completo. Formato do hid-playstation do Linux, so o formato:
-///     nibble baixo = nivel 0..10; bit 0x10 = no cabo
-///     no cabo: nivel &lt; 10 =&gt; n*10+5 % carregando; 10 =&gt; 100% completa; acima, descartado
-///     fora do cabo: min(n*10+5, 100) %
+///     nibble baixo = nivel; bit 0x10 = no cabo
+///     no cabo: 0..9 =&gt; n*10+5 % carregando; 10 =&gt; 100% carregando; 11 =&gt; 100% completa;
+///     acima, descartado (14 e 15 sao erros de carga)
+/// Fora do cabo o controle cheio para no nivel 8 (relato de um usuario do Joule: 85% no
+/// Joule, 100% no DS4Windows), entao vale a conta do DS4Windows: min(n*100/8, 100) %.
+/// Correcao do Joule 0.2.4, seguida no Ohm 0.3.1.
 /// Visto nos envios de 2026-11-17 (#142 no cabo: 0x18; #143 no Bluetooth: 0x08).
 /// Nao testado aqui. O adaptador sem fio 054C:0BA0 fica de fora: nao ha envio dele.
 /// </summary>
@@ -212,10 +215,15 @@ public sealed class DualShock4Provider : IBatteryProvider
         int level = status & 0x0F;
         bool cable = (status & 0x10) != 0;
 
+        if (cable)
+            return level switch
+            {
+                < 10 => new(level * 10 + 5, DualSenseProvider.ChargeState.Charging),
+                10 => new(100, DualSenseProvider.ChargeState.Charging),
+                11 => new(100, DualSenseProvider.ChargeState.Full),
+                _ => null,
+            };
         if (level > 10) return null;
-        if (!cable) return new(Math.Min(level * 10 + 5, 100), DualSenseProvider.ChargeState.Discharging);
-        return level == 10
-            ? new(100, DualSenseProvider.ChargeState.Full)
-            : new(level * 10 + 5, DualSenseProvider.ChargeState.Charging);
+        return new(Math.Min(level * 100 / 8, 100), DualSenseProvider.ChargeState.Discharging);
     }
 }

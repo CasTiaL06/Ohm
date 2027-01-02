@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-FFC21F?labelColor=1D1B18" alt="License: AGPL-3.0"></a>
 </p>
 
-<p align="center"><strong>English</strong> · <a href="README.tr.md">Türkçe</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-TW.md">繁體中文</a></p>
+<p align="center"><strong>English</strong> · <a href="README.tr.md">Türkçe</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-TW.md">繁體中文</a></p>
 
 <p align="center"><img src="docs/images/ohm-panel.png" alt="The Ohm panel in the dark and light theme, and the Appearance page (sample devices)" width="100%"></p>
 
@@ -26,7 +26,7 @@ It is a derivative of [Joule](https://github.com/DillanCidral/Joule) by DillanCi
 
 - **Panel**: click the tray icon to see every connected device as a battery that fills with its level, weakest first.
 - **Your colors**: accent color, light or dark theme, compact panel.
-- **Edge widget**: battery rings on the screen edge; it hides for full-screen apps.
+- **Edge widget**: battery rings on the screen edge that open to the batteries of the panel; it hides for full-screen apps.
 - **Tray icon**: a battery that fills with the lowest percentage, charging animation, per-device battery on hover and on right-click.
 - **Automatic refresh**: devices that have to be asked are read again every 5 minutes (1, 15, 30 or off), never during games or full screen.
 - **Time left** ("about 15 h left") and a **reminder to unplug** at a level you choose, also for Bluetooth devices
@@ -35,7 +35,7 @@ It is a derivative of [Joule](https://github.com/DillanCidral/Joule) by DillanCi
 - **Taskbar indicator** (optional, **off by default**): device icons and percentages inside the taskbar, left of the
   hidden-icons button, or directly left of the Start button when there is no room.
 - **Connect notice** and **low-battery alert** with a limit you choose.
-- **Languages**: English, Português, Français, Русский, Türkçe, 繁體中文. English and Turkish are complete; the others are partly translated and show the rest in English.
+- **Languages**: English, Português, Français, Español, Русский, Türkçe, 繁體中文. All are complete from version 0.3.1 on; the newer Portuguese, French, Russian, Spanish and Chinese texts have not been read by a native speaker yet.
 - Reads batteries over USB dongles/cables, Bluetooth and game-controller APIs. It never shows a number it did not read.
 
 ## Supported devices

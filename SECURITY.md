@@ -30,12 +30,13 @@ itself stored. Hovering the widget never triggers a reading.
 
 ## What Ohm sends to a device
 
-- **Listen only**: Attack Shark, Rapoo, Incott, DualSense, XInput controllers
-  and Bluetooth (for Bluetooth it reads the value Windows stored; nothing goes
-  over the radio).
+- **Listen only**: Attack Shark, M900 Pro 8K, Rapoo, Incott, DualSense, Switch Pro
+  Controller, XInput controllers and Bluetooth (for Bluetooth it reads the value
+  Windows stored; nothing goes over the radio).
 - **Asks for the battery**: Logitech, Razer, SteelSeries, HyperX, Corsair, the
-  Compx protocol (ATK, VXE, VGN, Pulsar, Dareu) and part of the other brands.
-  Only the read question, never a command that changes a setting.
+  Compx protocol (ATK, VXE, VGN, Pulsar, Dareu), ASUS ROG, GameSir and part of
+  the other brands. Only the read question, never a command that changes a
+  setting.
 - Protocols that require repeating the question until two answers match are
   left out on purpose.
 
@@ -47,6 +48,12 @@ pointer before reading four capacity bytes. Addresses are fixed in the provider.
 The ATK formats were obtained from local captures and firmware analysis,
 with validation on real devices. Commands and addresses are documented in
 [supported devices](docs/supported-devices.md#reading-the-checked-atk-devices).
+
+Keyboards on the 8K Wireless Receiver (`372E:106C`) need more than one packet
+for the battery question: five for the question, then one confirmation for each
+packet of the answer. That makes 10 writes per reading, 5 more when the keyboard
+reports something by itself in between, and never more than 16. Each packet
+waits for the keyboard, none is sent twice, and a sleeping keyboard gets one.
 
 ## Privacy
 

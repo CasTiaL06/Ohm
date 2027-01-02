@@ -222,6 +222,15 @@ public partial class WidgetWindow : Window
         Render(onlyIfChanged: true);
     }
 
+    private IReadOnlyDictionary<string, BatteryRates> _rates = new Dictionary<string, BatteryRates>();
+
+    /// <summary>Measured rates from the battery history, for the time left on the open card.</summary>
+    public void SetRates(IReadOnlyDictionary<string, BatteryRates> rates)
+    {
+        _rates = rates;
+        Render(onlyIfChanged: true);
+    }
+
     /// <summary>
     /// Boas-vindas: expandido e fixo, com os exemplos (se houver) e contorno
     /// pulsando; aparece mesmo com o widget desligado. Desligar volta ao normal.
@@ -276,6 +285,8 @@ public partial class WidgetWindow : Window
         }
         var devices = (_examples ?? _last)?.Devices ?? Array.Empty<DeviceEntry>();
         var rows = PanelView.MainRows(devices, _settings.LowBatteryThreshold, DateTime.UtcNow, _settings);
+        for (int i = 0; i < rows.Count && _examples is null; i++)
+            if (_rates.TryGetValue(rows[i].Key, out var rates)) rows[i] = rows[i] with { Remaining = PanelView.Remaining(rows[i], rates) };
         UpdateExpandedAge();
         if (onlyIfChanged && _notice is null && _renderedRows.SequenceEqual(rows)) return;
         _renderedRows = rows;
@@ -309,7 +320,7 @@ public partial class WidgetWindow : Window
             if (item.IsPercent && !item.IsReading) _fractions[item.Key] = item.Fraction;
         }
         Rings.ItemsSource = _items;
-        if (_expandedRows is not null) _expandedRows.ItemsSource = _items;
+        if (_expandedRows is not null) _expandedRows.ItemsSource = Batteries(animate: true);
 
         var tint = ((SolidColorBrush)FindResource("Window.Tint")).Color;
         var color = Color.FromRgb(tint.R, tint.G, tint.B);
@@ -403,10 +414,14 @@ public partial class WidgetWindow : Window
         ((System.Windows.Controls.TextBlock)page.FindName("TitleText")).Text = AppInfo.Name;
         ((System.Windows.Controls.Button)page.FindName("OpenPanelButton")).Click += (_, _) => OpenPanelRequested?.Invoke();
         ((System.Windows.Controls.Button)page.FindName("RefreshButton")).Click += (_, _) => RefreshRequested?.Invoke();
-        _expandedRows.ItemsSource = _items;
+        _expandedRows.ItemsSource = Batteries(animate: false);
         UpdateExpandedAge();
         Expanded.Content = page;
     }
+
+    /// <param name="animate">The card is open already: the fill runs from the level shown before.</param>
+    private List<RowItem> Batteries(bool animate) => _items.Where(i => i.Row is not null)
+        .Select(i => new RowItem(i.Row!, busy: false, previousPercent: animate && i.From is { } from ? (int)Math.Round(from * 100) : null)).ToList();
 
     private void UpdateExpandedAge()
     {
@@ -643,7 +658,7 @@ public partial class WidgetWindow : Window
     }
 }
 
-/// <summary>Um aparelho no widget: o anel e a linha do expandido.</summary>
+/// <summary>Um aparelho no widget: o anel do recolhido. The open card draws the same row as a battery (RowItem).</summary>
 public sealed class RingItem
 {
     /// <summary>Circunferencia do anel: raio 13 (Ellipse 29 com traco 3).</summary>
@@ -652,11 +667,10 @@ public sealed class RingItem
 
     public RingItem(DeviceRowView v)
     {
+        Row = v;
         Key = v.Key;
-        Name = v.Name;
         Icon = Icons.For(v.CustomIcon ?? v.Kind);
         IsLive = v.IsLive;
-        IsStale = v.IsStale;
         RingOpacity = v.IsStale ? 0.55 : 1;
         DotRing = new SolidColorBrush(Theme.IsDark ? Color.FromRgb(0x17, 0x18, 0x1B) : Color.FromRgb(0xF3, 0xF3, 0xF3));
 
@@ -695,23 +709,6 @@ public sealed class RingItem
         }
 
         ValueBrush = RowItem.R(v.IsLow ? "Level.Alert" : "Text.Primary");
-        MetaBrush = RowItem.R("Text.Tertiary");
-
-        if (v.IsLive)
-        {
-            Meta = v.IsLow ? (v.Note is { } n ? L.T($"ao vivo · {n}", $"live · {n}") : L.T("ao vivo", "live")) : L.T("ao vivo", "live");
-        }
-        else
-        {
-            var parts = new List<string>();
-            if (v.Origin == "Cabo") parts.Add(L.T("cabo", "wired"));
-            if (v.ValueKind == ValueKind.Band) parts.Add(L.T("faixa", "range"));
-            if (v.ChargeText is { } c) parts.Add(c);
-            else if (v.Age is { } a) parts.Add(a);
-            if (v.IsLow && v.Note is { } note) parts.Add(note);
-            Meta = string.Join(" · ", parts);
-        }
-
         Tooltip = $"{v.Name}: {ValueText}";
     }
 
@@ -719,7 +716,6 @@ public sealed class RingItem
     public RingItem(Notice n, double lastFraction)
     {
         Key = n.Key;
-        Name = n.Name;
         Icon = Icons.For(n.Kind);
         RingOpacity = 1;
         DotRing = Brushes.Transparent;
@@ -730,10 +726,11 @@ public sealed class RingItem
         From = n.What == NoticeKind.Disconnected ? lastFraction : null;
         IsReading = n.What == NoticeKind.Reading;
         ValueBrush = RowItem.R("Text.Primary");
-        MetaBrush = RowItem.R("Text.Tertiary");
         Tooltip = n.Name;
     }
 
+    /// <summary>What the open card draws as a battery; null for the temporary ring of a notice.</summary>
+    public DeviceRowView? Row { get; }
     public string Key { get; } = "";
     public bool IsPercent { get; }
     /// <summary>No percentual o trilho e' do RingArc, que o apaga antes do fim.</summary>
@@ -746,10 +743,8 @@ public sealed class RingItem
     public bool Pulse { get; set; }
     public bool HasDashArc => HasArc && !IsPercent;
     public bool RoundCap => ArcCap == PenLineCap.Round;
-    public string Name { get; }
     public Geometry Icon { get; }
     public bool IsLive { get; }
-    public bool IsStale { get; }
     public double RingOpacity { get; }
     public Brush DotRing { get; }
     public bool HasArc { get; }
@@ -759,7 +754,5 @@ public sealed class RingItem
     public Brush ArcBrush { get; }
     public string ValueText { get; } = "";
     public Brush ValueBrush { get; }
-    public string Meta { get; } = "";
-    public Brush MetaBrush { get; }
     public string Tooltip { get; }
 }

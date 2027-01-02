@@ -4,7 +4,7 @@
 
 <p align="center"><strong>Bateria do mouse, fone, controle e teclado sem fio, na bandeja do Windows.</strong></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.tr.md">Türkçe</a> · <strong>Português</strong> · <a href="README.fr.md">Français</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-TW.md">繁體中文</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.tr.md">Türkçe</a> · <strong>Português</strong> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-TW.md">繁體中文</a></p>
 
 <p align="center"><img src="docs/images/ohm-panel.png" alt="Painel do Ohm nos temas escuro e claro, e a página Aparência (aparelhos de exemplo)" width="100%"></p>
 
@@ -15,7 +15,7 @@ O Ohm é um app pequeno para Windows que fica na bandeja e mostra quanta bateria
 > A maioria dos outros aparelhos ainda não foi testada no Ohm.
 
 Esta página é um resumo. A documentação completa está em [English](README.md).
-O app está traduzido apenas em parte para o português; o restante aparece em inglês.
+A partir da versão 0.3.1, o app está todo em português. Os textos mais novos ainda não foram revisados por um falante nativo.
 
 ## O que ele tem
 

@@ -99,11 +99,14 @@
         <Style x:Key="Caption" TargetType="TextBlock">
             <Setter Property="FontSize" Value="12" />
             <Setter Property="LineHeight" Value="16" />
+            <!-- Some languages need a second line. -->
+            <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Foreground" Value="{DynamicResource Text.Tertiary}" />
         </Style>
 
         <!-- Interruptor 40x20 do design. -->
         <Style x:Key="Switch" TargetType="ToggleButton">
+            <Setter Property="Margin" Value="8,0,0,0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="VerticalAlignment" Value="Center" />
@@ -142,7 +145,14 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
                         <Border x:Name="Bg" CornerRadius="4" Padding="{TemplateBinding Padding}" Background="Transparent">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <ContentPresenter.Resources>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextWrapping" Value="Wrap" />
+                                        <Setter Property="TextAlignment" Value="Center" />
+                                    </Style>
+                                </ContentPresenter.Resources>
+                            </ContentPresenter>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -663,7 +673,7 @@
                                 <Border Style="{StaticResource Rule}" />
                                 <DockPanel Margin="14,12">
                                     <ToggleButton x:Name="ChargingFirstSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock Text="{ui:Tr 'Show charging devices first', 'Show charging devices first'}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{ui:Tr 'Show charging devices first', 'Show charging devices first'}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </DockPanel>
                                 <Border Style="{StaticResource Rule}" />
                                 <StackPanel Margin="14,12">
@@ -678,7 +688,7 @@
                             <StackPanel Margin="14,12">
                                 <DockPanel>
                                     <ToggleButton x:Name="HistorySwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Record battery history', 'Record battery history'}" />
+                                    <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Record battery history', 'Record battery history'}" TextWrapping="Wrap" />
                                 </DockPanel>
                                 <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
                                            Text="{ui:Tr 'Necessário para mostrar o tempo restante. Fica só neste computador.', 'Needed to show the time left. Kept only on this computer.'}" />
@@ -774,11 +784,11 @@
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,6">
                                     <ToggleButton x:Name="GameModeSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock Text="{ui:Tr 'Enable game mode', 'Enable game mode'}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{ui:Tr 'Enable game mode', 'Enable game mode'}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </DockPanel>
                                 <DockPanel Margin="0,0,0,6">
                                     <ToggleButton x:Name="GameAutoSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock Text="{ui:Tr 'Detect fullscreen automatically', 'Detect fullscreen automatically'}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{ui:Tr 'Detect fullscreen automatically', 'Detect fullscreen automatically'}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </DockPanel>
                                 <DockPanel>
                                     <ToggleButton x:Name="GameCriticalSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
@@ -846,11 +856,11 @@
                                 </StackPanel>
                                 <DockPanel Margin="0,0,0,6">
                                     <ToggleButton x:Name="AnimationsSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock Text="{ui:Tr 'Enable animations', 'Enable animations'}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{ui:Tr 'Enable animations', 'Enable animations'}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </DockPanel>
                                 <DockPanel>
                                     <ToggleButton x:Name="CompactSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock Text="{ui:Tr 'Compact panel', 'Compact panel'}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{ui:Tr 'Compact panel', 'Compact panel'}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </DockPanel>
                                 <TextBlock x:Name="PanelTextSizeLabel" Margin="0,6,0,0" />
                                 <Slider x:Name="PanelTextSizeSlider" Style="{StaticResource AccentSlider}" Minimum="12" Maximum="18" TickFrequency="1" IsSnapToTickEnabled="True" />
@@ -861,18 +871,18 @@
                             <StackPanel>
                                 <DockPanel Margin="14,12">
                                     <ToggleButton x:Name="TrayMonochromeSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Monochrome tray icon', 'Monochrome tray icon'}" />
+                                    <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Monochrome tray icon', 'Monochrome tray icon'}" TextWrapping="Wrap" />
                                 </DockPanel>
                                 <Border Style="{StaticResource Rule}" />
                                 <DockPanel Margin="14,12">
                                     <ToggleButton x:Name="TrayAnimateSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Animate while charging', 'Animate while charging'}" />
+                                    <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Animate while charging', 'Animate while charging'}" TextWrapping="Wrap" />
                                 </DockPanel>
                                 <Border Style="{StaticResource Rule}" />
                                 <StackPanel Margin="14,12">
                                     <DockPanel Margin="0,0,0,8">
                                         <ToggleButton x:Name="TrayPercentageSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                        <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Show battery percentage', 'Show battery percentage'}" />
+                                        <TextBlock VerticalAlignment="Center" Text="{ui:Tr 'Show battery percentage', 'Show battery percentage'}" TextWrapping="Wrap" />
                                     </DockPanel>
                                     <ComboBox x:Name="TrayDeviceChoice" Style="{StaticResource SettingsChoice}" DisplayMemberPath="Name" SelectedValuePath="Key" Margin="0,0,0,10"
                                               AutomationProperties.Name="{ui:Tr 'Tray battery device', 'Tray battery device'}" />
@@ -918,8 +928,8 @@
                                 <DockPanel Margin="14,10">
                                     <Border DockPanel.Dock="Right" Style="{StaticResource SegmentTrack}">
                                         <StackPanel Orientation="Horizontal">
-                                            <RadioButton x:Name="ShowAlways" GroupName="Show" Style="{StaticResource Segment}" Padding="10,5" Content="{ui:Tr 'Sempre', 'Always'}" />
-                                            <RadioButton x:Name="ShowAutoHide" GroupName="Show" Style="{StaticResource Segment}" Padding="10,5" Content="{ui:Tr 'Esconder sozinho', 'Auto-hide'}" />
+                                            <RadioButton x:Name="ShowAlways" GroupName="Show" Style="{StaticResource Segment}" Padding="7,5" Content="{ui:Tr 'Sempre', 'Always'}" />
+                                            <RadioButton x:Name="ShowAutoHide" GroupName="Show" Style="{StaticResource Segment}" Padding="7,5" Content="{ui:Tr 'Esconder sozinho', 'Auto-hide'}" />
                                         </StackPanel>
                                     </Border>
                                     <TextBlock Text="{ui:Tr 'Exibição', 'Display'}" VerticalAlignment="Center" />
@@ -992,15 +1002,15 @@
                             <StackPanel>
                                 <DockPanel Margin="14,12">
                                     <ToggleButton x:Name="AutostartSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock Text="{ui:Tr 'Iniciar com o Windows', 'Start with Windows'}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{ui:Tr 'Iniciar com o Windows', 'Start with Windows'}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </DockPanel>
                                 <DockPanel Margin="14,12">
                                     <ToggleButton x:Name="SilentStartupSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock Text="{ui:Tr 'Silent Windows startup', 'Silent Windows startup'}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{ui:Tr 'Silent Windows startup', 'Silent Windows startup'}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </DockPanel>
                                 <DockPanel Margin="14,12">
                                     <ToggleButton x:Name="OpenAtStartupSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" />
-                                    <TextBlock Text="{ui:Tr 'Open panel at Windows startup', 'Open panel at Windows startup'}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{ui:Tr 'Open panel at Windows startup', 'Open panel at Windows startup'}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </DockPanel>
                             </StackPanel>
                         </Border>
@@ -1013,6 +1023,7 @@
                                             <RadioButton x:Name="LanguagePt" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="Português" />
                                             <RadioButton x:Name="LanguageEn" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="English" />
                                             <RadioButton x:Name="LanguageFr" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="Français" />
+                                            <RadioButton x:Name="LanguageEs" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="Español" />
                                             <RadioButton x:Name="LanguageRu" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="Русский" />
                                             <RadioButton x:Name="LanguageZhTw" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="繁體中文" />
                                             <RadioButton x:Name="LanguageTr" GroupName="Language" Style="{StaticResource Segment}" Padding="4,6" Content="Türkçe" />

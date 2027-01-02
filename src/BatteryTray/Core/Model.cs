@@ -76,7 +76,7 @@ public sealed class BatteryReading
     /// </summary>
     internal DateTime? ChargeAnnouncedUtc { get; init; }
     public bool IsCharging => Status == ReadingStatus.Charging ||
-        (Status == ReadingStatus.Ok && Percent is < 100 && !string.IsNullOrEmpty(ChargeText));
+        (Status == ReadingStatus.Ok && !string.IsNullOrEmpty(ChargeText) && (Percent is < 100 || Percent is null && ConfirmedCharging));
 
     /// <summary>Transporte confirmado pelo relatorio, quando o mesmo VID:PID usa mais de um.</summary>
     public string? Origin { get; init; }
@@ -96,17 +96,23 @@ public sealed class BatteryReading
 
     /// <summary>A percentage from a device that tells "full and still plugged in" apart from use. Null: an error or an unknown code.</summary>
     internal static BatteryReading WithPlugState(int percent, PlugState? state, string? detail = null, string? origin = null, DateTime? observedUtc = null) =>
-        Percentage(percent, detail, observedUtc, origin: origin, saysUnplugged: true,
-            chargeText: state switch
-            {
-                PlugState.Charging => L.T("carregando", "charging"),
-                PlugState.Full => L.T("carga completa", "fully charged"),
-                _ => null,
-            },
+        Percentage(percent, detail, observedUtc, origin: origin, saysUnplugged: true, chargeText: ChargeTextOf(state),
             confirmedCharging: state is null ? null : state == PlugState.Charging);
+
+    private static string? ChargeTextOf(PlugState? state) => state switch
+    {
+        PlugState.Charging => L.T("carregando", "charging"),
+        PlugState.Full => L.T("carga completa", "fully charged"),
+        _ => null,
+    };
 
     public static BatteryReading Coarse(string level, string? detail = null) =>
         new() { Status = ReadingStatus.Ok, Level = level, Detail = detail };
+
+    /// <summary>A coarse level from a device that also tells whether it is charging.</summary>
+    internal static BatteryReading CoarseWithPlugState(string level, PlugState state, string? detail = null, string? origin = null) =>
+        new() { Status = ReadingStatus.Ok, Level = level, Detail = detail, Origin = origin, ChargeText = ChargeTextOf(state),
+            ChargingStateKnown = true, ConfirmedCharging = state == PlugState.Charging };
 
     public static BatteryReading Charging(string? detail = null) =>
         new() { Status = ReadingStatus.Charging, Detail = detail };

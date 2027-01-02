@@ -30,12 +30,12 @@ Windows guardou. Passar o mouse no widget nunca dispara leitura.
 
 ## O que o Ohm manda para o aparelho
 
-- **Só escuta**: Attack Shark, Rapoo, Incott, DualSense, controles XInput e
-  Bluetooth (no Bluetooth ele lê o valor que o Windows guardou; nada vai pelo
-  rádio).
+- **Só escuta**: Attack Shark, M900 Pro 8K, Rapoo, Incott, DualSense, Switch Pro Controller,
+  controles XInput e Bluetooth (no Bluetooth ele lê o valor que o Windows
+  guardou; nada vai pelo rádio).
 - **Pergunta a bateria**: Logitech, Razer, SteelSeries, HyperX, Corsair, o
-  protocolo Compx (ATK, VXE, VGN, Pulsar, Dareu) e parte das outras marcas.
-  Só a pergunta de leitura, nunca comando que mude configuração.
+  protocolo Compx (ATK, VXE, VGN, Pulsar, Dareu), ASUS ROG, GameSir e parte das
+  outras marcas. Só a pergunta de leitura, nunca comando que mude configuração.
 - Protocolos que exigem repetir a pergunta até duas respostas baterem ficam de
   fora de propósito.
 
@@ -47,6 +47,12 @@ antes de ler quatro bytes da capacidade. Os endereços ficam fixos no provider.
 Os formatos ATK foram obtidos de capturas locais e da análise do firmware,
 com validação nos aparelhos. Os comandos e endereços estão documentados em
 [aparelhos suportados](docs/aparelhos-suportados.md#leitura-dos-aparelhos-atk-conferidos).
+
+Teclados no 8K Wireless Receiver (`372E:106C`) precisam de mais de um pacote
+para a pergunta de bateria: cinco para a pergunta e depois uma confirmação para
+cada pacote da resposta. São 10 escritas por leitura, mais 5 quando o teclado
+avisa algo sozinho no meio, e nunca mais de 16. Cada pacote espera o teclado,
+nenhum é enviado duas vezes, e um teclado dormindo recebe só um.
 
 ## Privacidade
 

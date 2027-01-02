@@ -739,6 +739,7 @@ public sealed class TrayController : IDisposable
         widget.RefreshRequested += () => BeginRefresh();
         widget.PositionChanged += () => _settings.Save();
         widget.AllowRequested += Allow;
+        widget.SetRates(_rates);
         if (_demo?.Contains("widget") == true) widget.PinExpanded();
         return widget;
     }
@@ -798,6 +799,7 @@ public sealed class TrayController : IDisposable
         if (_disposed) return;
         _rates = _settings.HistoryEnabled ? rates : new();
         _panel?.SetRates(_rates);
+        _widget?.SetRates(_rates);
     });
 
     private Task<DeviceHistory> ReadHistory(string key)

@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/lisans-AGPL--3.0-FFC21F?labelColor=1D1B18" alt="Lisans: AGPL-3.0"></a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <strong>Türkçe</strong> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-TW.md">繁體中文</a></p>
+<p align="center"><a href="README.md">English</a> · <strong>Türkçe</strong> · <a href="README.pt-BR.md">Português</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.ru.md">Русский</a> · <a href="README.zh-TW.md">繁體中文</a></p>
 
 <p align="center"><img src="docs/images/ohm-panel-tr.png" alt="Koyu ve açık temada Ohm paneli ve Görünüm sayfası (örnek cihazlar)" width="100%"></p>
 
@@ -34,7 +34,7 @@ DillanCidral'ın [Joule](https://github.com/DillanCidral/Joule) projesinden tür
 - **Görev çubuğu göstergesi** (isteğe bağlı, **varsayılan kapalı**): cihaz simgeleri ve yüzdeler görev çubuğunun içinde,
   gizli simgeler okunun solunda, yer yoksa Başlat düğmesinin hemen solunda.
 - **Bağlanma bildirimi** ve seçtiğiniz sınırla **düşük pil uyarısı**.
-- **Diller**: English, Português, Français, Русский, Türkçe, 繁體中文. Türkçe ve İngilizce tamdır; diğerleri kısmen çevrilmiştir, kalan yazılar İngilizce görünür.
+- **Diller**: English, Português, Français, Español, Русский, Türkçe, 繁體中文. 0.3.1 sürümünden itibaren hepsi tamdır; Portekizce, Fransızca, Rusça, İspanyolca ve Çincenin yeni metinlerini henüz ana dili konuşan biri okumadı.
 - USB alıcı/kablo, Bluetooth ve oyun kolu API'leriyle pil okur. Okumadığı bir sayıyı asla göstermez.
 
 ## Desteklenen cihazlar

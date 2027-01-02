@@ -51,8 +51,8 @@ a device that does not answer is asked less often. The rules are in SECURITY.md.
 Besides that, only what does not touch the device stays live:
 
 - **Passive listening** (Attack Shark, Rapoo, and what the SteelSeries Arctis
-  Nova 5 announces by itself): one HID handle, opened once,
-  receives the reports already travelling. A listener that dropped is not
+  Nova 5 and the ASUS ROG Pelta announce by themselves): one HID handle, opened
+  once, receives the reports already travelling. A listener that dropped is not
   reopened outside an on-demand reading.
 - **Bluetooth**: every 60 seconds Ohm rereads the percentage Windows already
   stored on the device node. Nothing goes over the radio.

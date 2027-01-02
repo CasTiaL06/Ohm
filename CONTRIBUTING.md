@@ -49,7 +49,7 @@ dotnet run --project src/BatteryTray -- --demo
 
 ## Translations
 
-Each language has one file in `src/BatteryTray/Core/` (`French.cs`, `RussianTranslations.cs`), keyed by the English text. A text missing from the file shows in English, so new texts never break a translation.
+Each language has one file in `src/BatteryTray/Core/` (`French.cs`, `Spanish.cs`, `RussianTranslations.cs`, `TraditionalChinese.cs`, `Turkish.cs`), keyed by the English text. A text missing from the file shows in English, and the self-test names it. Portuguese stands in the code next to the English; `Portuguese.cs` only holds the texts that the code writes in English alone.
 
 - A new language or a big update comes from a native speaker, or is reviewed by one before it is merged.
 - Say in the pull request if you used a machine translator. It can still be merged, marked as machine-translated, until a native speaker reviews it.
